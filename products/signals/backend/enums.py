@@ -193,6 +193,8 @@ class SignalSourceProduct(StrEnum):
     AWS_GUARDDUTY = "aws_guardduty"
     AWS_INSPECTOR = "aws_inspector"
     MICROSOFT_DEFENDER_CLOUD_APPS = "microsoft_defender_cloud_apps"
+    # Cloud cost findings
+    CLOUD_EX_MACHINA = "cloud_ex_machina"
     # Issue trackers / project management
     CLICKUP = "clickup"
     WRIKE = "wrike"
@@ -410,6 +412,7 @@ SIGNAL_SOURCE_PRODUCT_LABELS: dict[SignalSourceProduct, str] = {
     SignalSourceProduct.AWS_GUARDDUTY: "AWS GuardDuty",
     SignalSourceProduct.AWS_INSPECTOR: "AWS Inspector",
     SignalSourceProduct.MICROSOFT_DEFENDER_CLOUD_APPS: "Microsoft Defender for Cloud Apps",
+    SignalSourceProduct.CLOUD_EX_MACHINA: "Cloud Ex Machina",
     SignalSourceProduct.CLICKUP: "ClickUp",
     SignalSourceProduct.WRIKE: "Wrike",
     SignalSourceProduct.TRELLO: "Trello",
