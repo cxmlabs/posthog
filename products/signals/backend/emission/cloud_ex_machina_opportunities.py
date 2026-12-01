@@ -8,8 +8,8 @@ code location and links go to `extra`. The remediation plan of the opportunity g
 which research reads as authoritative guidance. An open pull request on the vendor side is named in the
 description, so research sees that a fix is in flight.
 
-`updated_at` moves only on a material change of the opportunity, so it is the material version of the
-idempotency key, and a changed opportunity returns to its report.
+`updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
+of the idempotency key, and a changed opportunity returns to its report.
 """
 
 from typing import Any
@@ -50,8 +50,7 @@ CLOUD_EX_MACHINA_FIELDS = (
     "title",
     "description",
     "code_lever",
-    "remediation_human",
-    "remediation_agent",
+    "remediation_plan",
     *_EXTRA_TEXT_FIELDS,
 )
 
@@ -84,8 +83,8 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
     if extra["pull_request_url"] and extra["pull_request_state"] == "open":
         description += f"\n\nAn open pull request already addresses this opportunity: {extra['pull_request_url']}"
 
-    human, agent = text_or_none(record.get("remediation_human")), text_or_none(record.get("remediation_agent"))
-    remediation = SignalRemediation(human=human or agent, agent=agent or human) if human or agent else None
+    plan = text_or_none(record.get("remediation_plan"))
+    remediation = SignalRemediation(human=plan, agent=plan) if plan else None
 
     return SignalEmitterOutput(
         source_product="cloud_ex_machina",
