@@ -7,8 +7,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
-from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
+from products.warehouse_sources.backend.facade.types import ExternalDataSourceType, SourceKey
 
 
 class InternalSourceType(str, enum.Enum):
@@ -25,6 +26,7 @@ class SignalEmitterOutput:
     description: str
     weight: float
     extra: dict[str, Any]
+    remediation: SignalRemediation | None = None
     signal_id: str | None = None
     idempotency_key: str | None = None
     existing_source_only: bool = False
@@ -141,11 +143,13 @@ _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: ExternalDataSourceType | InternalSourceType,
+    source_type: ExternalDataSourceType | InternalSourceType | SourceKey,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    _SIGNAL_TABLE_CONFIGS[(source_type.value, schema_name)] = config
+    # A plugin warehouse vendor has no enum member: its source key is the plain string it syncs under.
+    key = source_type.value if isinstance(source_type, enum.Enum) else source_type
+    _SIGNAL_TABLE_CONFIGS[(key, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:
@@ -213,6 +217,11 @@ def _register_all_emitters() -> None:
     from products.signals.backend.emission.checkly_error_groups import CHECKLY_CONFIG
     from products.signals.backend.emission.checkmarx_scan_results import CHECKMARX_CONFIG
     from products.signals.backend.emission.clickup_tasks import CLICKUP_CONFIG
+    from products.signals.backend.emission.cloud_ex_machina_opportunities import (
+        CLOUD_EX_MACHINA_CONFIG,
+        SCHEMA_NAME as CLOUD_EX_MACHINA_SCHEMA,
+        SOURCE_KEY as CLOUD_EX_MACHINA_SOURCE_KEY,
+    )
     from products.signals.backend.emission.conversations_tickets import CONVERSATIONS_TICKETS_CONFIG
     from products.signals.backend.emission.cronitor_issues import CRONITOR_CONFIG
     from products.signals.backend.emission.cursor_bugbot_reviews import CURSOR_CONFIG
@@ -508,6 +517,8 @@ def _register_all_emitters() -> None:
     register_signal_source(ExternalDataSourceType.YOTPO, "reviews", YOTPO_CONFIG)
     # Cloud security (record kind: scanner_finding)
     register_signal_source(ExternalDataSourceType.AWSSECURITYHUB, "findings", AWS_SECURITY_HUB_CONFIG)
+    # Cloud cost findings (plugin source key, no ExternalDataSourceType member)
+    register_signal_source(CLOUD_EX_MACHINA_SOURCE_KEY, CLOUD_EX_MACHINA_SCHEMA, CLOUD_EX_MACHINA_CONFIG)
     register_signal_source(ExternalDataSourceType.AWSGUARDDUTY, "findings", AWS_GUARDDUTY_CONFIG)
     register_signal_source(ExternalDataSourceType.AWSINSPECTOR, "findings", AWS_INSPECTOR_CONFIG)
     register_signal_source(
