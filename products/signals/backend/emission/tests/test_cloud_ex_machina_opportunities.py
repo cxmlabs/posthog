@@ -16,14 +16,13 @@ OPPORTUNITY = {
     "title": "Move the nightly export bucket to Intelligent-Tiering",
     "description": "The bucket written by the export job keeps every object in Standard storage after the first read.",
     "code_lever": json.dumps([{"repository": "acme/infra", "paths": ["terraform/s3.tf", "jobs/export.py"]}]),
-    "remediation_human": "Add a lifecycle rule that moves objects to Intelligent-Tiering after 30 days.",
-    "remediation_agent": "In terraform/s3.tf, add an aws_s3_bucket_lifecycle_configuration for the export bucket.",
+    "remediation_plan": "In terraform/s3.tf, add an aws_s3_bucket_lifecycle_configuration for the export bucket.",
     "repository_url": "https://github.com/acme/infra",
     "html_url": "https://app.example.com/opportunities/6f1c2a9e",
     "pull_request_url": None,
     "pull_request_state": None,
-    "remediation_locus": "code",
-    "action_category": "storage_class",
+    "remediation_locus": "infrastructure_code",
+    "action_category": "RECONFIGURE",
     "asset_type": "s3_bucket",
     "region": "eu-west-1",
     "cost_savings_annual": 12000.5,
@@ -73,7 +72,7 @@ def test_sparse_row_emits_without_remediation():
     record = {
         "id": "x",
         "title": "Idle load balancer",
-        **dict.fromkeys(("remediation_human", "remediation_agent", "code_lever")),
+        **dict.fromkeys(("remediation_plan", "code_lever")),
     }
     output = cloud_ex_machina_opportunity_emitter(1, record)
     assert output is not None

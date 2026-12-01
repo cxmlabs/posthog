@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
-from products.warehouse_sources.backend.facade.types import ExternalDataSourceType, SourceKey
+from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
 
 
 class InternalSourceType(str, enum.Enum):
@@ -143,13 +143,11 @@ _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: ExternalDataSourceType | InternalSourceType | SourceKey,
+    source_type: str,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    # A plugin warehouse vendor has no enum member: its source key is the plain string it syncs under.
-    key = source_type.value if isinstance(source_type, enum.Enum) else source_type
-    _SIGNAL_TABLE_CONFIGS[(key, schema_name)] = config
+    _SIGNAL_TABLE_CONFIGS[(source_type, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:
@@ -517,13 +515,13 @@ def _register_all_emitters() -> None:
     register_signal_source(ExternalDataSourceType.YOTPO, "reviews", YOTPO_CONFIG)
     # Cloud security (record kind: scanner_finding)
     register_signal_source(ExternalDataSourceType.AWSSECURITYHUB, "findings", AWS_SECURITY_HUB_CONFIG)
-    # Cloud cost findings (plugin source key, no ExternalDataSourceType member)
-    register_signal_source(CLOUD_EX_MACHINA_SOURCE_KEY, CLOUD_EX_MACHINA_SCHEMA, CLOUD_EX_MACHINA_CONFIG)
     register_signal_source(ExternalDataSourceType.AWSGUARDDUTY, "findings", AWS_GUARDDUTY_CONFIG)
     register_signal_source(ExternalDataSourceType.AWSINSPECTOR, "findings", AWS_INSPECTOR_CONFIG)
     register_signal_source(
         ExternalDataSourceType.MICROSOFTDEFENDERCLOUDAPPS, "alerts", MICROSOFT_DEFENDER_CLOUD_APPS_CONFIG
     )
+    # Cloud cost (record kind: scanner_finding)
+    register_signal_source(CLOUD_EX_MACHINA_SOURCE_KEY, CLOUD_EX_MACHINA_SCHEMA, CLOUD_EX_MACHINA_CONFIG)
     # Tier-2 errors and code review (record kind: issue)
     register_signal_source(
         ExternalDataSourceType.GOOGLEPLAYCONSOLE, "error_issues", GOOGLE_PLAY_CONSOLE_ERROR_ISSUES_CONFIG
