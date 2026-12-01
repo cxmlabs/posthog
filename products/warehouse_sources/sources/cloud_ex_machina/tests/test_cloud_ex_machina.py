@@ -6,7 +6,11 @@ from products.warehouse_sources.sources.sdk.testing import ScriptedResponse, Sou
 
 
 def _driver() -> SourceDriver:
-    return SourceDriver(CloudExMachinaSource(), CloudExMachinaSourceConfig(api_key="cxm_test"))
+    return SourceDriver(CloudExMachinaSource(), _config())
+
+
+def _config(tenant: str = "acme") -> CloudExMachinaSourceConfig:
+    return CloudExMachinaSourceConfig(api_key="cxm_test", organization_id="acme-prod", tenant=tenant)
 
 
 class TestCloudExMachinaSource:
@@ -25,7 +29,8 @@ class TestCloudExMachinaSource:
 
         assert result.raised is None
         assert [row["id"] for row in result.rows] == ["a", "b"]
-        assert result.paths == ["/v1/opportunities", "/v1/opportunities"]
+        assert result.urls[0].startswith("https://api.acme.cloudexmachina.io/v1/acme-prod/acxm/opportunities/export?")
+        assert result.requests[0].headers["x-api-key"] == "cxm_test"
         assert result.params("limit") == [str(PAGE_SIZE), str(PAGE_SIZE)]
         assert result.params("cursor") == [None, "c1"]
         assert result.params("updated_after") == [None, None]
@@ -51,3 +56,9 @@ class TestCloudExMachinaSource:
         assert result.raised is not None
         assert "401" in str(result.raised)
         assert result.rows == []
+
+    def test_tenant_outside_the_api_domain_is_refused_before_any_request(self) -> None:
+        valid, message = CloudExMachinaSource().validate_credentials(_config(tenant="evil.com/x"), team_id=1)
+
+        assert valid is False
+        assert message is not None and "tenant" in message
