@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, date, datetime
 from typing import Any, Optional, cast
 
@@ -32,11 +33,13 @@ from products.warehouse_sources.sources.sdk import (
 
 SOURCE_KEY = "CloudExMachina"
 
-CLOUD_EX_MACHINA_API_URL = "https://api.cloudexmachina.io/v1"
+DOCS_URL = "https://docs.cloudexmachina.io"
+TENANT = re.compile(r"^[a-z0-9-]+$")
+ORGANIZATION_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 PAGE_SIZE = 200
 EPOCH = "1970-01-01T00:00:00Z"
 
-# One flat row per published cloud cost opportunity. The export sorts ascending on `updated_at`.
+# One flat row per published cloud cost opportunity, sorted ascending on `updated_at`.
 OPPORTUNITIES = "opportunities"
 INCREMENTAL_FIELDS: dict[str, list[IncrementalField]] = {
     OPPORTUNITIES: [
@@ -53,30 +56,34 @@ INCREMENTAL_FIELDS: dict[str, list[IncrementalField]] = {
 CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
     OPPORTUNITIES: {
         "description": "A cloud cost opportunity that Cloud Ex Machina found and published: one resource, one change, one saving.",
-        "docs_url": "https://docs.cloudexmachina.io/api",
+        "docs_url": DOCS_URL,
         "columns": {
             "id": "The unique ID of the opportunity.",
             "title": "A short statement of the change that saves cost.",
             "description": "Why the resource costs more than it should, and what to change.",
             "lifecycle_stage": "The stage of the opportunity. Only a `qualified` opportunity is ready to act on.",
-            "has_code_lever": "True when a repository and file paths that drive the cost are known.",
+            "has_code_lever": "True when a repository and file paths that drive the cost are known, false when the code is not the lever, empty until known.",
             "code_lever": "JSON array of `{repository, paths}`: the code that drives the cost.",
             "repository_url": "The URL of the main repository of the code lever.",
-            "remediation_human": "The remediation plan for an engineer.",
-            "remediation_agent": "The remediation plan for a coding agent.",
-            "remediation_locus": "Where the fix goes, for example `code`, `console` or `contract`.",
-            "action_category": "The kind of change, for example `rightsize` or `storage_class`.",
+            "repository_namespace": "The owner and name of that repository.",
+            "remediation_plan": "The remediation plan, in Markdown.",
+            "remediation_locus": "Where the change lands: `cloud_config`, `application_code` or `infrastructure_code`.",
+            "action_category": "The kind of change, for example `RIGHTSIZE`, `DELETE` or `SCHEDULE`.",
             "asset_type": "The type of the cloud resource.",
             "region": "The cloud region of the resource.",
+            "cloud_provider_id": "The cloud provider of the resource.",
             "cost_savings_annual": "The estimated saving per year, in `cost_currency_code`.",
             "cost_savings_monthly": "The estimated saving per month, in `cost_currency_code`.",
             "cost_current_monthly": "The current cost of the resource per month, in `cost_currency_code`.",
             "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
-            "effort_level": "The estimated effort of the change: `low`, `medium` or `high`.",
+            "effort_level": "The estimated effort of the change.",
+            "priority_indicator": "The priority of the opportunity.",
             "html_url": "The page of the opportunity in Cloud Ex Machina.",
             "pull_request_url": "The pull request that applies the change, when one exists.",
             "pull_request_state": "The state of that pull request, for example `open` or `merged`.",
-            "updated_at": "When the opportunity last changed materially.",
+            "qualified_at": "When the opportunity became ready to act on.",
+            "published_at": "When Cloud Ex Machina published the opportunity.",
+            "updated_at": "When the opportunity, its code lever, its pull request or its plan last changed.",
         },
     }
 }
@@ -96,11 +103,22 @@ def _iso(value: Any) -> str:
     return str(value)
 
 
-def validate_api_key(api_key: str) -> tuple[bool, str | None]:
+def api_url(config: CloudExMachinaSourceConfig) -> str:
+    tenant, organization_id = config.tenant.strip().lower(), config.organization_id.strip()
+    if not TENANT.match(tenant) or not ORGANIZATION_ID.match(organization_id):
+        raise ValueError("The Cloud Ex Machina tenant or organization ID is not valid")
+    return f"https://api.{tenant}.cloudexmachina.io/v1/{organization_id}/acxm"
+
+
+def validate_api_key(config: CloudExMachinaSourceConfig) -> tuple[bool, str | None]:
+    try:
+        base_url = api_url(config)
+    except ValueError:
+        return False, "Enter the tenant and the organization ID from your Cloud Ex Machina page address."
     _ok, status = validate_via_probe(
-        lambda: make_tracked_session(redact_values=(api_key,), allow_redirects=False),
-        f"{CLOUD_EX_MACHINA_API_URL}/{OPPORTUNITIES}?limit=1",
-        headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+        lambda: make_tracked_session(redact_values=(config.api_key,), allow_redirects=False),
+        f"{base_url}/opportunities/export?limit=1",
+        headers={"X-API-Key": config.api_key, "Accept": "application/json"},
         allow_redirects=False,
     )
     if status == 200:
@@ -110,15 +128,17 @@ def validate_api_key(api_key: str) -> tuple[bool, str | None]:
             False,
             "Cloud Ex Machina didn't accept this API key. Create a new key in Cloud Ex Machina, then try again.",
         )
+    if status == 404:
+        return False, "Cloud Ex Machina doesn't know this tenant or organization ID. Check both, then try again."
     if status is None:
-        return False, "Couldn't reach the Cloud Ex Machina API. Try again in a few minutes."
+        return False, "Couldn't reach the Cloud Ex Machina API. Check the tenant, then try again in a few minutes."
     return False, f"The Cloud Ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."
 
 
 @SourceRegistry.register
 class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMachinaResumeConfig]):
     codebase_detection = NOT_DETECTABLE
-    api_docs_url = "https://docs.cloudexmachina.io/api"
+    api_docs_url = DOCS_URL
     lists_tables_without_credentials = True
 
     @property
@@ -133,7 +153,9 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             keywords=["cxm", "finops", "cloud cost"],
             label="Cloud Ex Machina",
             releaseStatus=ReleaseStatus.BETA,
-            caption="""Enter your Cloud Ex Machina API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
+            caption="""Enter your Cloud Ex Machina tenant, organization ID and API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
+
+Your Cloud Ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
 
 Each row is one opportunity: the resource, the savings, the effort and, when known, the code that drives the cost.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
@@ -141,6 +163,22 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
             fields=cast(
                 list[FieldType],
                 [
+                    SourceFieldInputConfig(
+                        name="tenant",
+                        label="Tenant",
+                        type=SourceFieldInputConfigType.TEXT,
+                        required=True,
+                        placeholder="acme",
+                        secret=False,
+                    ),
+                    SourceFieldInputConfig(
+                        name="organization_id",
+                        label="Organization ID",
+                        type=SourceFieldInputConfigType.TEXT,
+                        required=True,
+                        placeholder="acme-prod",
+                        secret=False,
+                    ),
                     SourceFieldInputConfig(
                         name="api_key",
                         label="API key",
@@ -174,7 +212,7 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
         schema_name: Optional[str] = None,
         api_version: str | None = None,
     ) -> tuple[bool, str | None]:
-        return validate_api_key(config.api_key)
+        return validate_api_key(config)
 
     def get_non_retryable_errors(self) -> dict[str, str | None]:
         return {
@@ -197,9 +235,9 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
         incremental = inputs.should_use_incremental_field
         rest_config: RESTAPIConfig = {
             "client": {
-                "base_url": CLOUD_EX_MACHINA_API_URL,
+                "base_url": api_url(config),
                 "headers": {"Accept": "application/json"},
-                "auth": {"type": "bearer", "token": config.api_key},
+                "auth": {"type": "api_key", "name": "X-API-Key", "api_key": config.api_key, "location": "header"},
                 "paginator": JSONResponseCursorPaginator(cursor_path="next_cursor", cursor_param="cursor"),
                 "allow_redirects": False,
                 "request_timeout": 60,
@@ -208,7 +246,7 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
                 {
                     "name": OPPORTUNITIES,
                     "endpoint": {
-                        "path": f"/{OPPORTUNITIES}",
+                        "path": "/opportunities/export",
                         "params": {"limit": PAGE_SIZE},
                         "data_selector": "results",
                         "data_selector_required": True,
