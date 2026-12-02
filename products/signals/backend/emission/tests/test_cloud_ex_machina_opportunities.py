@@ -56,6 +56,10 @@ def test_where_clause_keeps_live_opportunities_with_a_code_lever():
     )
 
 
+def test_window_parses_the_text_timestamp_of_the_export():
+    assert CLOUD_EX_MACHINA_CONFIG.partition_expression == "parseDateTimeBestEffort(toString(updated_at))"
+
+
 def test_long_description_is_never_rewritten():
     assert CLOUD_EX_MACHINA_CONFIG.summarization_prompt is None
 
