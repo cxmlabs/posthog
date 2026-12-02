@@ -240,14 +240,15 @@ The first command creates the demo project. The second one prepares the agents (
 
 Then run this code in `./pm shell`. It assumes that the demo project has ID 1.
 The `signals-report-monitoring` flag sends a merged report to `monitoring`, so its checks run before the report resolves.
-An `agent` check at the end of the window runs only for a project in `guaranteed_team_ids` of `signals-scout`, which also schedules scouts, so the empty list below skips that check.
+An `agent` check at the end of the window runs only for a project that `signals-scout` enrolls, and enrollment also schedules scouts.
+So the code enrolls project 1 with a daily run cap and keeps only the CxM scout `cxm-assessment-verdict` enabled. Create that scout in project 1 before the first CxM report: this code does not create it.
 
 ```python
 import json
 
 from posthog.models import Organization
 from products.feature_flags.backend.models.feature_flag import FeatureFlag
-from products.signals.backend.models import SignalSourceConfig, SignalTeamConfig
+from products.signals.backend.models import SignalScoutConfig, SignalSourceConfig, SignalTeamConfig
 
 # AI features need this consent.
 Organization.objects.update(is_ai_data_processing_approved=True)
@@ -271,10 +272,21 @@ put(
     "signals-pipeline-models",
     {"team_configs": {"*": {"steps": {"*": {"runtime_adapter": "claude", "model": "claude-opus-5-5"}}}}},
 )
-# No scheduled scout, because each run costs money.
-put("signals-scout", {"guaranteed_team_ids": []})
+# Each run costs money: enroll project 1 only, at most 6 runs a day, with no canonical scout enabled at seed.
+put(
+    "signals-scout",
+    {
+        "guaranteed_team_ids": [1],
+        "team_configs": {"1": {"max_runs_per_tick": 1, "max_runs_per_day": 6, "enabled_skills": []}},
+    },
+)
 # A merged report goes to `monitoring` and its checks run, instead of resolving at merge.
 put("signals-report-monitoring", {})
+
+# Keep only the CxM scout enabled.
+SignalScoutConfig.objects.for_team(1).exclude(skill_name="cxm-assessment-verdict").update(
+    enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER
+)
 
 # PostHog drops a signal without an error when its source has no enabled row.
 SignalSourceConfig.objects.update_or_create(
