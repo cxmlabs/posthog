@@ -117,6 +117,7 @@ from products.signals.backend.serializers import (
     SignalReportCheckReplacementSerializer,
     SignalReportCheckWriteSerializer,
 )
+from products.signals.backend.temporal.agentic.report import _team_runs_scouts
 from products.signals.backend.temporal.emitter import SignalEmitterInput
 from products.signals.backend.test.report_metric_test_fixtures import trends_metric_query
 from products.signals.backend.test.test_scout_harness_api import _authenticate_as_scout
@@ -3397,6 +3398,21 @@ class TestResearchAuthoredChecks(APIBaseTest):
         )
 
         assert result.created[0].config.get("skill_name") == expected_skill_name
+
+    @parameterized.expand(
+        [
+            ("cloud_ex_machina", [SignalSourceProduct.CLOUD_EX_MACHINA], True),
+            ("other_source", [SignalSourceProduct.ERROR_TRACKING], False),
+        ]
+    )
+    def test_research_offers_agent_checks_when_only_the_source_lane_runs(
+        self, _name: str, source_products: list[str], expected: bool
+    ) -> None:
+        LLMSkill.objects.get_or_create(team=self.team, name=ASSESSMENT_VERDICT_SCOUT, is_latest=True, deleted=False)
+        SignalScoutConfig.objects.get_or_create(team=self.team, skill_name=ASSESSMENT_VERDICT_SCOUT)
+
+        with patch("products.signals.backend.scout_harness.run_gates.check_fleet_gates", return_value=None):
+            assert _team_runs_scouts(self.team.id, source_products) is expected
 
     @parameterized.expand(
         [
