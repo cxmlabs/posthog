@@ -1,4 +1,4 @@
-"""Test-only stand-in for GET /acxm/opportunities/export. Usage: python3 stand_in_feed.py rows.json [port]."""
+"""Test-only CxM export feed: opportunities from rows.json, no assessments. Usage: stand_in_feed.py rows.json [port]."""
 
 import json
 import sys
@@ -17,10 +17,9 @@ class Feed(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if not self.headers.get("X-API-Key"):
             return self.send_error(401)
-        if not url.path.endswith("/opportunities/export"):
-            return self.send_error(404)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
-        rows = sorted(json.loads(Path(sys.argv[1]).read_text()), key=lambda row: (_at(row["updated_at"]), row["id"]))
+        rows = json.loads(Path(sys.argv[1]).read_text()) if url.path.endswith("/opportunities/export") else []
+        rows.sort(key=lambda row: (_at(row["updated_at"]), row["id"]))
         if after := query.get("updated_after"):
             rows = [row for row in rows if _at(row["updated_at"]) > _at(after)]
         start, limit = int(query.get("cursor", 0)), int(query.get("limit", 100))
