@@ -7058,9 +7058,14 @@ export interface GithubSecretScanningScannerFindingSignalExtraApi {
     repository: string | null
 }
 
+export interface CloudExMachinaCodeLeverLocationApi {
+    repository: string
+    paths: string[]
+}
+
 export interface CloudExMachinaScannerFindingSignalExtraApi {
     repository_url: string | null
-    code_paths: string[]
+    code_lever: CloudExMachinaCodeLeverLocationApi[]
     html_url: string | null
     pull_request_url: string | null
     pull_request_state: string | null

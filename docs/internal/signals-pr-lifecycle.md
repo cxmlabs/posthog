@@ -284,6 +284,7 @@ With `signals-default-owner-fallback` enabled, a report that still has no review
 ## Repository selection
 
 For reports built from GitHub issues, the issue repository is a default when it is an eligible candidate.
+For reports built from Cloud Ex Machina opportunities, the repository of the code lever is the default in the same way; a lever that names two repositories gives no default.
 With multiple permitted candidates, selection can choose another repository based on code ownership, applicable routing rules, or past wrong-repository corrections.
 Matching paths can be vendored, generated, or mirrored copies; ownership evidence takes precedence over the source default.
 If the evidence otherwise leaves candidates equally plausible, selection prefers the issue repository.

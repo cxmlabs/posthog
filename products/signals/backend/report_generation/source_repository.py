@@ -1,6 +1,7 @@
 """The GitHub repository a report's signals were filed against.
 
-A GitHub issue is the one inbox source that states its own repository: the issue URL names it.
+Two inbox sources state their own repository: a GitHub issue, whose URL names it, and a Cloud Ex
+Machina opportunity, whose code lever names the repositories of the code that drives the cost.
 Repository selection makes it the agent's default (see `select_repo.py`). It is not the answer on
 its own, because an issue filed in one repository often asks for a change in another, such as an
 SDK, so the agent still checks where the code lives.
@@ -34,9 +35,20 @@ def _issue_repository(signal: SignalData) -> str | None:
     return ref.repository.lower() if ref is not None else None
 
 
+def _code_lever_repositories(signal: SignalData) -> set[str]:
+    if signal.source_product != SignalSourceProduct.CLOUD_EX_MACHINA:
+        return set()
+    return {
+        str(location["repository"]).lower()
+        for location in (signal.extra or {}).get("code_lever") or []
+        if isinstance(location, dict) and location.get("repository")
+    }
+
+
 def source_repository_from_signals(signals: list[SignalData]) -> str | None:
     """The one repository these signals come from, lowercased, or None when they name none or many."""
     repositories = {repository for signal in signals if (repository := _issue_repository(signal))}
+    repositories |= {repository for signal in signals for repository in _code_lever_repositories(signal)}
     return next(iter(repositories)) if len(repositories) == 1 else None
 
 
