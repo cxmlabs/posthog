@@ -3377,19 +3377,25 @@ class TestResearchAuthoredChecks(APIBaseTest):
 
     @parameterized.expand(
         [
-            ("cxm_omitted", [SignalSourceProduct.CLOUD_EX_MACHINA], {}, ASSESSMENT_VERDICT_SCOUT),
-            ("cxm_named", [SignalSourceProduct.CLOUD_EX_MACHINA], {"skill_name": _OTHER_SKILL}, _OTHER_SKILL),
-            ("other_source_omitted", [SignalSourceProduct.ERROR_TRACKING], {}, None),
+            ("cxm_omitted", [SignalSourceProduct.CLOUD_EX_MACHINA], {}, ASSESSMENT_VERDICT_SCOUT, 72),
+            ("cxm_named", [SignalSourceProduct.CLOUD_EX_MACHINA], {"skill_name": _OTHER_SKILL}, _OTHER_SKILL, 24),
+            ("other_source_omitted", [SignalSourceProduct.ERROR_TRACKING], {}, None, 24),
             (
                 "mixed_sources_omitted",
                 [SignalSourceProduct.CLOUD_EX_MACHINA, SignalSourceProduct.ERROR_TRACKING],
                 {},
                 None,
+                24,
             ),
         ]
     )
     def test_cloud_ex_machina_agent_spec_routes_to_the_assessment_verdict_scout(
-        self, _name: str, source_products: list[str], skill: dict, expected_skill_name: str | None
+        self,
+        _name: str,
+        source_products: list[str],
+        skill: dict,
+        expected_skill_name: str | None,
+        expected_soak_hours: int,
     ) -> None:
         for lane in (FALLBACK_CHECK_SKILL_NAME, ASSESSMENT_VERDICT_SCOUT, _OTHER_SKILL):
             LLMSkill.objects.get_or_create(team=self.team, name=lane, is_latest=True, deleted=False)
@@ -3404,6 +3410,7 @@ class TestResearchAuthoredChecks(APIBaseTest):
         )
 
         assert result.created[0].config.get("skill_name") == expected_skill_name
+        assert result.created[0].soak_minutes == expected_soak_hours * 60
 
     @parameterized.expand(
         [

@@ -20,7 +20,11 @@ from typing import Any
 
 from structlog import get_logger
 
-from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT, SignalRemediation
+from products.signals.backend.contracts import (
+    ASSESSMENT_VERDICT_MIN_SOAK_HOURS,
+    ASSESSMENT_VERDICT_SCOUT,
+    SignalRemediation,
+)
 from products.signals.backend.emission._common import parse_json_list
 from products.signals.backend.emission._scanner import extra_from, text_or_none
 from products.signals.backend.emission.fetchers.data_warehouse import data_warehouse_record_fetcher
@@ -95,7 +99,7 @@ ASSESSMENT_VERDICT_RULE = (
 
 VERIFICATION_RULE = (
     "Verification: after the fix ships, schedule one `agent` check with `skill_name` = "
-    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of 72 or more, because the assessments are daily. "
+    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more, because the assessments are daily. "
     "Its instructions name `opportunity_id` = '{opportunity_id}' and state "
     "this rule: " + ASSESSMENT_VERDICT_RULE.replace("{", "{{").replace("}", "}}")
 )
