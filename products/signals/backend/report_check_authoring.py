@@ -26,6 +26,8 @@ import structlog
 from posthog.dataclasses import frozen
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
+from products.signals.backend.emission.cloud_ex_machina_opportunities import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import (
     SignalActorKind,
     SignalReport,
@@ -231,6 +233,17 @@ def _without_unrunnable_agent_specs(report: SignalReport, specs: list[CheckSpec]
     return kept
 
 
+def _with_source_skill_name(spec: CheckSpec, source_products: Sequence[str]) -> CheckSpec:
+    # A Cloud Ex Machina verdict needs its own scout; the fallback lane cannot answer it.
+    if (
+        spec.kind != SignalReportCheck.Kind.AGENT
+        or spec.config.get("skill_name")
+        or SignalSourceProduct.CLOUD_EX_MACHINA not in source_products
+    ):
+        return spec
+    return spec.model_copy(update={"config": {**spec.config, "skill_name": ASSESSMENT_VERDICT_SCOUT}})
+
+
 def _stored_config(report: SignalReport, kind: str, config: dict) -> dict:
     try:
         parsed = parse_check_config(kind, config)
@@ -351,6 +364,7 @@ def create_checks_from_specs(
     checks_snapshot: dict[str, str] | None = None,
     monitoring_definitions_visible: bool | None = None,
     reconcile: bool = True,
+    source_products: Sequence[str] = (),
 ) -> CheckReconciliation:
     """Reconcile a successful verification turn with the report's open checks.
 
@@ -358,6 +372,7 @@ def create_checks_from_specs(
     replacements start unapproved. If a new spec cannot be stored, the transaction rolls back and
     leaves the old checks running.
     """
+    specs = [_with_source_skill_name(spec, source_products) for spec in specs]
     runnable_specs = _without_unrunnable_agent_specs(report, specs)
     if specs and not runnable_specs:
         return CheckReconciliation(applied=False, created=[])
