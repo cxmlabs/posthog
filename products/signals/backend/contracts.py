@@ -2607,9 +2607,15 @@ class GithubSecretScanningScannerFindingSignalInput(SignalInputBase):
 # ── Cloud cost ────────────────────────────────────────────────────────────────────
 
 
+class CloudExMachinaCodeLeverLocation(ContractModel):
+    # Lowercase `owner/repo`, the form repository selection compares.
+    repository: str
+    paths: list[str]
+
+
 class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
     repository_url: str | None
-    code_paths: list[str]
+    code_lever: list[CloudExMachinaCodeLeverLocation]
     html_url: str | None
     pull_request_url: str | None
     pull_request_state: str | None

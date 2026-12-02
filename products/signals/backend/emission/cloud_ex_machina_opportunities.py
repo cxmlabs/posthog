@@ -5,10 +5,12 @@ emits: without a repository, research cannot reach the code and stops at pending
 `deleted_at` set is a tombstone of an opportunity that Cloud Ex Machina withdrew, and never emits.
 
 The description is the title and the body, word for word and never summarized. Savings, the
-code location and links go to `extra`. The remediation plan of the opportunity goes to `remediation`,
-which research reads as authoritative guidance. The agent guidance ends with a rule for the follow-up
-check: the daily assessments of the opportunity tell whether the shipped fix held. An open pull request
-on the vendor side is named in the description, so research sees that a fix is in flight.
+code lever and links go to `extra`. The code lever keeps each repository with its paths, so repository
+selection can default to it (`source_repository.py`). The remediation plan of the opportunity goes to
+`remediation`, which research reads as authoritative guidance. The agent guidance ends with a rule for
+the follow-up check: the `cxm-assessment-verdict` scout reads the daily assessments that follow the merge
+of the fix and says whether the fix held. An open pull request on the vendor side is named in the
+description, so research sees that a fix is in flight.
 
 `updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
 of the idempotency key, and a changed opportunity returns to its report.
@@ -75,23 +77,81 @@ CLOUD_EX_MACHINA_FIELDS = (
 )
 
 
-# `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under this HogQL key.
-VERIFICATION_RULE = (
-    "Verification: after the fix ships, schedule one `agent` check. It reads the rows of the warehouse table "
-    "`cloudexmachina.opportunity_assessments` (`cloudexmachina.<prefix>.opportunity_assessments` when the source "
-    "has a prefix) where `opportunity_id` = '{opportunity_id}', latest `assessment_date` first. "
+ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
+
+# The one statement of how the assessments settle the check. The research guidance and the scout skill both
+# embed it. `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under
+# this HogQL key. `window_start` is the `monitoring_started_at` of the report: the latest `merged_at` of its
+# merged implementation pull requests (`build_monitoring_run_note`).
+ASSESSMENT_VERDICT_RULE = (
+    "Read the rows of the warehouse table `cloudexmachina.opportunity_assessments` "
+    "(`cloudexmachina.<prefix>.opportunity_assessments` when the source has a prefix) for the `opportunity_id` "
+    "of the check. Keep only the rows whose `assessment_date` is after the day of `window_start`, the merge time "
+    "of the report's fix pull request in the Monitoring brief: an earlier row cannot show the effect of the fix. "
+    "Take the kept row with the latest `assessment_date`. "
     "`verdict` = `saving_supported` means the fix held (passed). `cost_rose` means it did not hold (failed). "
-    "`not_yet` or `cannot_tell` means not yet known (inconclusive)."
+    "`not_yet` or `cannot_tell` means not yet known (inconclusive). "
+    "No kept row, or no `window_start` in the brief, also means inconclusive."
 )
 
+VERIFICATION_RULE = (
+    "Verification: after the fix ships, schedule one `agent` check with `skill_name` = "
+    f"`{ASSESSMENT_VERDICT_SCOUT}`. Its instructions name `opportunity_id` = '{{opportunity_id}}' and state "
+    "this rule: " + ASSESSMENT_VERDICT_RULE.replace("{", "{{").replace("}", "}}")
+)
 
-def _code_paths(raw_code_lever: Any) -> list[str]:
-    """File paths of the code lever, which the warehouse stores as a JSON array of `{repository, paths}`."""
-    paths: list[str] = []
+ASSESSMENT_VERDICT_SKILL_DESCRIPTION = (
+    "Answers a Monitoring check on a Cloud Ex Machina opportunity: reads the daily assessments that follow the "
+    "merge of the fix and submits passed, failed or inconclusive."
+)
+
+# `sd configure` creates the scout in project 1 from this text (`configure_project.py`).
+ASSESSMENT_VERDICT_SKILL_BODY = f"""# Cloud Ex Machina assessment verdict
+
+You answer one authored Monitoring check on a report that came from a Cloud Ex Machina cost opportunity.
+You run only when PostHog dispatches a check. A scheduled run has no check: finish it at once with no output.
+
+## Procedure
+
+1. Read the Monitoring brief. Take the `opportunity_id` from the check instructions or probe hints, and
+   take `window_start` and `window_end`.
+2. Apply this rule:
+
+   {ASSESSMENT_VERDICT_RULE}
+
+3. Query with `execute-sql`. Example, with the values of the brief:
+
+   ```sql
+   SELECT assessment_date, verdict, cannot_tell_reason, measured_saving_amount, cost_currency_code,
+          assessment_confidence, is_assessment_final
+   FROM cloudexmachina.opportunity_assessments
+   WHERE opportunity_id = '<opportunity_id>'
+     AND toDate(assessment_date) > toDate(parseDateTimeBestEffort('<window_start>'))
+   ORDER BY assessment_date DESC
+   LIMIT 30
+   ```
+
+4. Submit the result with `scout-monitoring-result-submit`:
+   - passed: `evidence_status` = `sufficient`, `expectation_matches` = true.
+   - failed: `evidence_status` = `sufficient`, `expectation_matches` = false.
+   - inconclusive: `evidence_status` = `insufficient`, `expectation_matches` = null.
+   - The table is missing or the query fails: `evidence_status` = `errored`, `expectation_matches` = null.
+   - `evidence_refs`: one entry per row you used, as `opportunity_assessments:<opportunity_id>:<assessment_date>:<verdict>`.
+   - `explanation`: the verdict of the latest kept row, its date, the merge day, and the number of kept rows.
+
+Do not emit a report or a signal. Do not change the report.
+"""
+
+
+def _code_lever(raw_code_lever: Any) -> list[dict[str, Any]]:
+    """The `{repository, paths}` locations of the code lever, with the repository lowercased as `owner/name`."""
+    lever: list[dict[str, Any]] = []
     for location in parse_json_list(raw_code_lever):
-        if isinstance(location, dict):
-            paths.extend(str(path) for path in location.get("paths") or [] if path)
-    return paths
+        if isinstance(location, dict) and (repository := text_or_none(location.get("repository"))):
+            lever.append(
+                {"repository": repository.lower(), "paths": [str(path) for path in location.get("paths") or [] if path]}
+            )
+    return lever
 
 
 def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -> SignalEmitterOutput | None:
@@ -107,7 +167,7 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
 
     extra: dict[str, Any] = {
         **extra_from(record, _EXTRA_TEXT_FIELDS),
-        "code_paths": _code_paths(record.get("code_lever")),
+        "code_lever": _code_lever(record.get("code_lever")),
     }
     description = f"{title}\n{body}" if (body := text_or_none(record.get("description"))) else str(title)
     if extra["pull_request_url"] and extra["pull_request_state"] == "open":
