@@ -53,6 +53,10 @@ def scout_flag_payload() -> dict:
     return json.loads((flag.filters.get("payloads") or {}).get("true") or "{}")
 
 
+def scout_flag_turned_off() -> bool:
+    return FeatureFlag.objects.filter(team_id=1, key="signals-scout", active=False).exists()
+
+
 def pause_scouts_except(*skill_names: str) -> None:
     SignalScoutConfig.objects.for_team(1).exclude(skill_name__in=skill_names).update(
         enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER, pause_reason=None
@@ -121,7 +125,10 @@ if scouts == "on":
     SignalScoutConfig.objects.for_team(1).filter(skill_name=VALIDATION_SCOUT).update(
         enabled=True, status=SignalScoutConfig.Status.ACTIVE, pause_reason=None
     )
-elif scouts == "off" or 1 not in (scout_flag_payload().get("guaranteed_team_ids") or []):
+# A person turned the flag off: without a scouts option, it stays off.
+elif scouts == "off" or (
+    not scout_flag_turned_off() and 1 not in (scout_flag_payload().get("guaranteed_team_ids") or [])
+):
     # A Monitoring check runs only in a project enrolled in scouts (`check_fleet_gates`). The enrollment starts
     # no scheduled run: the canonical scouts seed disabled, the two operational ones that would seed enabled
     # are withheld, and every other scout is paused. The daily budget also bounds the check runs.
