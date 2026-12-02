@@ -62,3 +62,33 @@ class TestCloudExMachinaSource:
 
         assert valid is False
         assert message is not None and "tenant" in message
+
+    def test_opportunity_assessments_read_their_own_export_with_a_composite_key(self) -> None:
+        result = _driver().run(
+            "opportunity_assessments",
+            [
+                ScriptedResponse(
+                    json={
+                        "results": [
+                            {
+                                "opportunity_id": "a",
+                                "assessment_date": "2026-11-01",
+                                "updated_at": "2026-11-02T00:00:00Z",
+                            }
+                        ],
+                        "next_cursor": None,
+                    }
+                )
+            ],
+        )
+
+        assert [schema.name for schema in CloudExMachinaSource().get_schemas(_config(), team_id=1)] == [
+            "opportunities",
+            "opportunity_assessments",
+        ]
+        assert result.raised is None
+        assert result.urls[0].startswith(
+            "https://api.acme.cloudexmachina.io/v1/acme-prod/acxm/opportunity-assessments/export?"
+        )
+        assert result.response is not None
+        assert result.response.primary_keys == ["opportunity_id", "assessment_date"]
