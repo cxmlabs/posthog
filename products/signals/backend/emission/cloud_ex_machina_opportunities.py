@@ -138,6 +138,7 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
    - inconclusive: `evidence_status` = `insufficient`, `expectation_matches` = null.
    - The table is missing or the query fails: `evidence_status` = `errored`, `expectation_matches` = null.
    - `evidence_refs`: one entry per row you used, as `opportunity_assessments:<opportunity_id>:<assessment_date>:<verdict>`.
+   - `evidence_reason`: never blank. Name the kept row and its verdict, or why no row was kept.
    - `explanation`: the verdict of the latest kept row, its date, the merge day, and the number of kept rows.
 
 Do not emit a report or a signal. Do not change the report.
