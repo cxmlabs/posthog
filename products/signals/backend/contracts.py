@@ -2607,6 +2607,10 @@ class GithubSecretScanningScannerFindingSignalInput(SignalInputBase):
 # ── Cloud cost ────────────────────────────────────────────────────────────────────
 
 
+# The scout that answers the Monitoring check of a Cloud Ex Machina report. Defined here so the check path stays off `emission/`.
+ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
+
+
 class CloudExMachinaCodeLeverLocation(ContractModel):
     # Lowercase `owner/repo`, the form repository selection compares.
     repository: str

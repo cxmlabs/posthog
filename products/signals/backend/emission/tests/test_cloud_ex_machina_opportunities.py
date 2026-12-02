@@ -3,9 +3,9 @@ import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
     ASSESSMENT_VERDICT_RULE,
-    ASSESSMENT_VERDICT_SCOUT,
     ASSESSMENT_VERDICT_SKILL_BODY,
     CLOUD_EX_MACHINA_CONFIG,
     cloud_ex_machina_opportunity_emitter,

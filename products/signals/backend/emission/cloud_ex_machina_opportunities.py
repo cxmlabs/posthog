@@ -20,7 +20,7 @@ from typing import Any
 
 from structlog import get_logger
 
-from products.signals.backend.contracts import SignalRemediation
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT, SignalRemediation
 from products.signals.backend.emission._common import parse_json_list
 from products.signals.backend.emission._scanner import extra_from, text_or_none
 from products.signals.backend.emission.fetchers.data_warehouse import data_warehouse_record_fetcher
@@ -76,8 +76,6 @@ CLOUD_EX_MACHINA_FIELDS = (
     *_EXTRA_TEXT_FIELDS,
 )
 
-
-ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
 
 # The one statement of how the assessments settle the check. The research guidance and the scout skill both
 # embed it. `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under

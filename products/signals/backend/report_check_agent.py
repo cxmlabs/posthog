@@ -32,7 +32,7 @@ from posthog.dataclasses import frozen
 from posthog.models import Team
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
-from products.signals.backend.emission.cloud_ex_machina_opportunities import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import SignalReport, SignalReportArtefact, SignalReportCheck, SignalScoutConfig
 from products.signals.backend.report_check_telemetry import capture_report_check_dispatch

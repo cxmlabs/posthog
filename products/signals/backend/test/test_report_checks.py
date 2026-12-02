@@ -30,7 +30,7 @@ from products.event_definitions.backend.models import PropertyDefinition
 from products.product_analytics.backend.facade.contracts import TrendsQueryRunResult
 from products.signals.backend.artefact_attribution import ArtefactAttribution
 from products.signals.backend.artefact_schemas import CheckResult, Dismissal, NoteArtefact
-from products.signals.backend.emission.cloud_ex_machina_opportunities import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.enums import SignalSourceProduct, SignalSourceType
 from products.signals.backend.models import (
     SignalReport,
