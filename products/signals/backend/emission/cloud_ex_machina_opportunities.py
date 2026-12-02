@@ -1,12 +1,14 @@
 """Signal emitter for CloudExMachina `opportunities` (record kind: scanner_finding).
 
 One row is one published cloud cost opportunity. Only a qualified opportunity with a named code lever
-emits: without a repository, research cannot reach the code and stops at pending input.
+emits: without a repository, research cannot reach the code and stops at pending input. A row with
+`deleted_at` set is a tombstone of an opportunity that Cloud Ex Machina withdrew, and never emits.
 
 The description is the title and the body, with no figures, because grouping embeds it. Savings, the
 code location and links go to `extra`. The remediation plan of the opportunity goes to `remediation`,
-which research reads as authoritative guidance. An open pull request on the vendor side is named in the
-description, so research sees that a fix is in flight.
+which research reads as authoritative guidance. The agent guidance ends with a rule for the follow-up
+check: the daily assessments of the opportunity tell whether the shipped fix held. An open pull request
+on the vendor side is named in the description, so research sees that a fix is in flight.
 
 `updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
 of the idempotency key, and a changed opportunity returns to its report.
@@ -55,6 +57,16 @@ CLOUD_EX_MACHINA_FIELDS = (
 )
 
 
+# `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under this HogQL key.
+VERIFICATION_RULE = (
+    "Verification: after the fix ships, schedule one `agent` check. It reads the rows of the warehouse table "
+    "`cloudexmachina.opportunity_assessments` (`cloudexmachina.<prefix>.opportunity_assessments` when the source "
+    "has a prefix) where `opportunity_id` = '{opportunity_id}', latest `assessment_date` first. "
+    "`verdict` = `saving_supported` means the fix held (passed). `cost_rose` means it did not hold (failed). "
+    "`not_yet` or `cannot_tell` means not yet known (inconclusive)."
+)
+
+
 def _code_paths(raw_code_lever: Any) -> list[str]:
     """File paths of the code lever, which the warehouse stores as a JSON array of `{repository, paths}`."""
     paths: list[str] = []
@@ -84,7 +96,10 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
         description += f"\n\nAn open pull request already addresses this opportunity: {extra['pull_request_url']}"
 
     plan = text_or_none(record.get("remediation_plan"))
-    remediation = SignalRemediation(human=plan, agent=plan) if plan else None
+    remediation: SignalRemediation | None = None
+    if plan:
+        agent_guidance = f"{plan}\n\n{VERIFICATION_RULE.format(opportunity_id=opportunity_id)}"
+        remediation = SignalRemediation(human=plan, agent=agent_guidance)
 
     return SignalEmitterOutput(
         source_product="cloud_ex_machina",
@@ -106,7 +121,7 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     sync_with_source=True,
     partition_field="updated_at",
     fields=CLOUD_EX_MACHINA_FIELDS,
-    where_clause="lifecycle_stage = 'qualified' AND has_code_lever",
+    where_clause="lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL",
     order_by="toFloat(cost_savings_annual) DESC",
     cursor_id_field="id",
     max_records=100,
