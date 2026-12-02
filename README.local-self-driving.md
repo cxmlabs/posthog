@@ -73,7 +73,7 @@ The gateway does not check who calls it, so it listens on `127.0.0.1` only.
 - An agent can read and write each repository of the GitHub App installation. The team shares one App, Daneel: ask a GitHub admin of the organization for its credentials.
 - The "Disconnect" button of PostHog uninstalls the App from the GitHub organization when no other local connection uses it. Do not use it with a shared App.
 - The scheduled scouts are off by default, because each run costs money. `sd configure --scouts` turns on the scout that checks the merged reports, with at most 6 runs a day. `sd configure --no-scouts` turns it off.
-- The `cxm-assessment-verdict` scout stays enabled with `--scouts`, if you created it in project 1. `sd` does not create it.
+- `sd configure` creates the `cxm-assessment-verdict` scout and turns on Monitoring, also with the scheduled scouts off. The scout runs only for the `agent` check of a merged Cloud Ex Machina report, within the same 6 runs a day.
 
 ## Results and limits
 
