@@ -117,6 +117,10 @@ if scouts == "on":
         overwrite=True,
     )
     pause_scouts_except(ASSESSMENT_VERDICT_SCOUT, VALIDATION_SCOUT)
+    # `--no-scouts` paused it, and nothing else resumes it.
+    SignalScoutConfig.objects.for_team(1).filter(skill_name=VALIDATION_SCOUT).update(
+        enabled=True, status=SignalScoutConfig.Status.ACTIVE, pause_reason=None
+    )
 elif scouts == "off" or 1 not in (scout_flag_payload().get("guaranteed_team_ids") or []):
     # A Monitoring check runs only in a project enrolled in scouts (`check_fleet_gates`). The enrollment starts
     # no scheduled run: the canonical scouts seed disabled, the two operational ones that would seed enabled
