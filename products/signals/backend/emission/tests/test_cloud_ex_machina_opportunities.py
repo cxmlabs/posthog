@@ -50,6 +50,12 @@ def test_registered_under_plugin_source_key():
     assert get_signal_config("CloudExMachina", "opportunities") is CLOUD_EX_MACHINA_CONFIG
 
 
+def test_where_clause_keeps_live_opportunities_with_a_code_lever():
+    assert CLOUD_EX_MACHINA_CONFIG.where_clause == (
+        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL"
+    )
+
+
 def test_emits_contract_valid_signal_with_remediation():
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
     assert output is not None
@@ -57,7 +63,10 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.description == f"{OPPORTUNITY['title']}\n{OPPORTUNITY['description']}"
     assert output.extra["code_paths"] == ["terraform/s3.tf", "jobs/export.py"]
     assert output.extra["cost_savings_annual"] == "12000.5"
-    assert output.remediation is not None and output.remediation.agent.startswith("In terraform/s3.tf")
+    assert output.remediation is not None and output.remediation.agent.startswith(OPPORTUNITY["remediation_plan"])
+    assert output.remediation.human == OPPORTUNITY["remediation_plan"]
+    assert "`cloudexmachina.opportunity_assessments`" in output.remediation.agent
+    assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
     assert output.idempotency_key == f"{OPPORTUNITY['id']}:{OPPORTUNITY['updated_at']}"
 
 
