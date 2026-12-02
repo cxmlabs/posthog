@@ -241,7 +241,8 @@ The first command creates the demo project. The second one prepares the agents (
 Then run this code in `./pm shell`. It assumes that the demo project has ID 1.
 The `signals-report-monitoring` flag sends a merged report to `monitoring`, so its checks run before the report resolves.
 An `agent` check at the end of the window runs only for a project that `signals-scout` enrolls, and enrollment also schedules scouts.
-So the code enrolls project 1 with a daily run cap and keeps only the CxM scout `cxm-assessment-verdict` enabled. Create that scout in project 1 before the first CxM report: this code does not create it.
+So the code enrolls project 1 with a daily run cap. Two scouts stay enabled: the CxM scout `cxm-assessment-verdict`, and `signals-scout-inbox-validation`, which runs each `agent` check that names no scout.
+The two scouts and each `agent` check share the cap. Create the CxM scout in project 1 before the first CxM report: this code does not create it.
 
 ```python
 import json
@@ -272,21 +273,27 @@ put(
     "signals-pipeline-models",
     {"team_configs": {"*": {"steps": {"*": {"runtime_adapter": "claude", "model": "claude-opus-5-5"}}}}},
 )
-# Each run costs money: enroll project 1 only, at most 6 runs a day, with no canonical scout enabled at seed.
+# Each run costs money: enroll project 1 only, at most 6 runs a day, and seed one canonical scout enabled, `signals-scout-inbox-validation`.
 put(
     "signals-scout",
     {
         "guaranteed_team_ids": [1],
-        "team_configs": {"1": {"max_runs_per_tick": 1, "max_runs_per_day": 6, "enabled_skills": []}},
+        "team_configs": {
+            "1": {
+                "max_runs_per_tick": 1,
+                "max_runs_per_day": 6,
+                "enabled_skills": [],
+                "withheld_skills": ["signals-scout-dreaming"],
+            }
+        },
     },
 )
-# A merged report goes to `monitoring` and its checks run, instead of resolving at merge.
 put("signals-report-monitoring", {})
 
-# Keep only the CxM scout enabled.
-SignalScoutConfig.objects.for_team(1).exclude(skill_name="cxm-assessment-verdict").update(
-    enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER
-)
+# Pause each scout that an earlier tick enabled, except the two that stay enabled.
+SignalScoutConfig.objects.for_team(1).exclude(
+    skill_name__in=["cxm-assessment-verdict", "signals-scout-inbox-validation"]
+).update(enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER)
 
 # PostHog drops a signal without an error when its source has no enabled row.
 SignalSourceConfig.objects.update_or_create(
