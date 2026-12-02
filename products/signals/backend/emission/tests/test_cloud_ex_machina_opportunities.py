@@ -96,7 +96,8 @@ def test_check_rule_and_scout_skill_share_the_merge_anchored_verdict_rule():
     assert f"`{ASSESSMENT_VERDICT_SCOUT}`" in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in ASSESSMENT_VERDICT_SKILL_BODY
-    assert "after the day of `window_start` and not after the day of `window_end`" in ASSESSMENT_VERDICT_RULE
+    assert "after the UTC day of `window_start` and not after the UTC day of `window_end`" in ASSESSMENT_VERDICT_RULE
+    assert "toDate(toTimeZone(parseDateTimeBestEffort('<window_start>'), 'UTC'))" in ASSESSMENT_VERDICT_SKILL_BODY
 
 
 def test_open_pull_request_is_named_in_description():

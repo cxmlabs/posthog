@@ -88,8 +88,8 @@ CLOUD_EX_MACHINA_FIELDS = (
 ASSESSMENT_VERDICT_RULE = (
     "Read the rows of the warehouse table `cloudexmachina.opportunity_assessments` "
     "(`cloudexmachina.<prefix>.opportunity_assessments` when the source has a prefix) for the `opportunity_id` "
-    "of the check. Keep only the rows whose `assessment_date` is after the day of `window_start` and not after "
-    "the day of `window_end`. `window_start` is the merge time of the report's fix pull request in the Monitoring "
+    "of the check. Keep only the rows whose `assessment_date` is after the UTC day of `window_start` and not after "
+    "the UTC day of `window_end`. `window_start` is the merge time of the report's fix pull request in the Monitoring "
     "brief: an earlier row cannot show the effect of the fix, and a later row is outside the Monitoring window. "
     "Take the kept row with the latest `assessment_date`. "
     "`verdict` = `saving_supported` means the fix held (passed). `cost_rose` means it did not hold (failed). "
@@ -130,8 +130,8 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
           assessment_confidence, is_assessment_final
    FROM cloudexmachina.opportunity_assessments
    WHERE opportunity_id = '<opportunity_id>'
-     AND toDate(assessment_date) > toDate(parseDateTimeBestEffort('<window_start>'))
-     AND toDate(assessment_date) <= toDate(parseDateTimeBestEffort('<window_end>'))
+     AND toDate(assessment_date) > toDate(toTimeZone(parseDateTimeBestEffort('<window_start>'), 'UTC'))
+     AND toDate(assessment_date) <= toDate(toTimeZone(parseDateTimeBestEffort('<window_end>'), 'UTC'))
    ORDER BY assessment_date DESC
    LIMIT 30
    ```
