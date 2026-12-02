@@ -1242,11 +1242,20 @@ def _get_hogland_sandbox_class() -> SandboxClass:
     return HoglandSandbox
 
 
+def _get_kubernetes_sandbox_class() -> SandboxClass:
+    from .kubernetes_sandbox import KubernetesSandbox
+
+    return KubernetesSandbox
+
+
 def get_sandbox_class() -> SandboxClass:
     provider = getattr(settings, "SANDBOX_PROVIDER", None)
 
     if provider == "docker":
         return _get_docker_sandbox_class()
+
+    if provider and provider.lower() == "kubernetes":
+        return _get_kubernetes_sandbox_class()
 
     if provider and provider.upper() == "MODAL_DOCKER":
         return _get_modal_docker_sandbox_class()

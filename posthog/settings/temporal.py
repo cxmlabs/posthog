@@ -115,6 +115,15 @@ HOGLAND_API_TOKEN: str | None = get_from_env("HOGLAND_API_TOKEN", None, optional
 # Projected ServiceAccount token file (rotating JWT). When set and readable it wins
 # over the static HOGLAND_API_TOKEN, which stays as a local-dev/bake-only fallback.
 HOGLAND_API_TOKEN_FILE: str | None = get_from_env("HOGLAND_API_TOKEN_FILE", None, optional=True)
+# Kubernetes sandbox provider (SANDBOX_PROVIDER=kubernetes): one Pod per sandbox.
+SANDBOX_K8S_NAMESPACE: str = get_from_env("SANDBOX_K8S_NAMESPACE", "posthog-sandboxes")
+# No default, because the image must carry the agent version of this PostHog commit,
+# for example ghcr.io/posthog/posthog-sandbox-base@sha256:<digest>. A floating tag drifts from the app.
+SANDBOX_K8S_IMAGE: str | None = get_from_env("SANDBOX_K8S_IMAGE", None, optional=True)
+# os.getenv keeps an explicit empty value, which disables the RuntimeClass (for clusters without gVisor).
+SANDBOX_K8S_RUNTIME_CLASS: str = os.getenv("SANDBOX_K8S_RUNTIME_CLASS", "gvisor")
+SANDBOX_K8S_EPHEMERAL_STORAGE: str = os.getenv("SANDBOX_K8S_EPHEMERAL_STORAGE", "10Gi")
+SANDBOX_K8S_START_TIMEOUT_SECONDS: int = get_from_env("SANDBOX_K8S_START_TIMEOUT_SECONDS", 600, type_cast=int)
 # SANDBOX_AI_GATEWAY_PRODUCTS names the ai_product values the worker mints tokens for. A gateway-billed
 # run whose product is unlisted, or with either setting unset, fails with gateway_token_unavailable.
 SANDBOX_AI_GATEWAY_URL: str | None = get_from_env("SANDBOX_AI_GATEWAY_URL", None, optional=True)
