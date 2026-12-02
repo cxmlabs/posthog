@@ -80,7 +80,7 @@ CLOUD_EX_MACHINA_FIELDS = (
 # The one statement of how the assessments settle the check. The research guidance and the scout skill both
 # embed it. `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under
 # this HogQL key. `window_start` is the `monitoring_started_at` of the report: the latest `merged_at` of its
-# merged implementation pull requests (`build_monitoring_run_note`).
+# merged implementation pull requests, or the start of Monitoring for a manual entry (`build_monitoring_run_note`).
 ASSESSMENT_VERDICT_RULE = (
     "Read the rows of the warehouse table `cloudexmachina.opportunity_assessments` "
     "(`cloudexmachina.<prefix>.opportunity_assessments` when the source has a prefix) for the `opportunity_id` "
