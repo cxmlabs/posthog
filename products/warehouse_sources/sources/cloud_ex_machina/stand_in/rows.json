@@ -1,0 +1,30 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "title": "[cxm-sd-test] Stand-in opportunity",
+    "description": "Stand-in row for the self-hosted test.",
+    "lifecycle_stage": "qualified",
+    "action_category": null,
+    "remediation_locus": null,
+    "asset_type": null,
+    "region": "eu-west-3",
+    "cloud_provider_id": "aws",
+    "cost_savings_annual": "1200",
+    "cost_savings_monthly": "100",
+    "cost_current_monthly": "400",
+    "cost_currency_code": "USD",
+    "effort_level": null,
+    "priority_indicator": null,
+    "repository_url": null,
+    "repository_namespace": null,
+    "code_lever": [],
+    "pull_request_url": null,
+    "pull_request_state": null,
+    "remediation_plan": null,
+    "html_url": "https://example.invalid/dex/opportunities/00000000-0000-4000-8000-000000000001",
+    "qualified_at": "2026-12-02T00:00:00Z",
+    "published_at": "2026-12-02T00:00:00Z",
+    "updated_at": "2026-12-02T00:00:00Z",
+    "deleted_at": null
+  }
+]

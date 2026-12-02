@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import UTC, date, datetime
 from typing import Any, Optional, cast
@@ -132,7 +133,9 @@ def api_url(config: CloudExMachinaSourceConfig) -> str:
     tenant, organization_id = config.tenant.strip().lower(), config.organization_id.strip()
     if not TENANT.match(tenant) or not ORGANIZATION_ID.match(organization_id):
         raise ValueError("The Cloud Ex Machina tenant or organization ID is not valid")
-    return f"https://api.{tenant}.cloudexmachina.io/v1/{organization_id}/acxm"
+    # Test only: the self-hosted spike reads the stand-in feed while the CxM export is not deployed.
+    default = f"https://api.{tenant}.cloudexmachina.io/v1/{organization_id}/acxm"
+    return os.environ.get("CLOUD_EX_MACHINA_API_URL") or default
 
 
 def validate_api_key(config: CloudExMachinaSourceConfig) -> tuple[bool, str | None]:
