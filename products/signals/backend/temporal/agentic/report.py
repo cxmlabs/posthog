@@ -1255,18 +1255,21 @@ def _suggestable_products(team_id: int) -> list[SuggestedSourceProduct]:
         return []
 
 
-def _team_runs_scouts(team_id: int) -> bool:
+def _team_runs_scouts(team_id: int, source_products: list[str]) -> bool:
     """Whether this team's scout fleet could take an `agent` check dispatched at it.
 
     The enrollment and lane halves of the gate the check dispatcher applies, read at authoring time
     so the research turn is never offered a kind whose lane does not exist. Research checks name no
-    skill, so the lane is the fleet's fallback scout. A paused lane still counts, because dispatch
-    waits for the resume. A project at its daily run budget still counts as running scouts: a
+    skill, so the lane is the one their sources route to (`source_check_skill_name`), else the fleet's
+    fallback scout. A paused lane still counts, because dispatch waits for the resume. A project at its daily run budget still counts as running scouts: a
     research check stays pending until its report resolves and its soak passes, so today's budget
     says nothing about that day, and the dispatcher defers a throttled check by itself. Fails closed to False: a flag-service hiccup costs the run the agent
     kind, never the report.
     """
-    from products.signals.backend.report_check_agent import agent_check_lane_available  # noqa: PLC0415
+    from products.signals.backend.report_check_agent import (  # noqa: PLC0415
+        agent_check_lane_available,
+        source_check_skill_name,
+    )
     from products.signals.backend.scout_harness.run_gates import (  # noqa: PLC0415
         ScoutRunRejectionKind,
         check_fleet_gates,
@@ -1277,7 +1280,7 @@ def _team_runs_scouts(team_id: int) -> bool:
         if rejection is not None and rejection.kind != ScoutRunRejectionKind.THROTTLED:
             return False
         team = Team.objects.only("id", "parent_team_id").get(id=team_id)
-        return agent_check_lane_available(team.parent_team_id or team.id)
+        return agent_check_lane_available(team.parent_team_id or team.id, source_check_skill_name(source_products))
     except Exception:
         logger.warning("scout fleet availability check failed", team_id=team_id, exc_info=True)
         return False
@@ -1502,7 +1505,7 @@ async def _run_agentic_report(input: RunAgenticReportInput) -> RunAgenticReportO
             # An `agent` check needs a scout fleet to dispatch it. A team with none degrades to
             # deterministic checks rather than storing a check that could never run.
             agent_checks_enabled = await database_sync_to_async(_team_runs_scouts, thread_sensitive=False)(
-                input.team_id
+                input.team_id, [signal.source_product for signal in input.signals]
             )
             suggestable_products = await database_sync_to_async(_suggestable_products, thread_sensitive=False)(
                 input.team_id

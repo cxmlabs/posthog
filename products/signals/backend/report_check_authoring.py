@@ -26,15 +26,13 @@ import structlog
 from posthog.dataclasses import frozen
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
-from products.signals.backend.emission.cloud_ex_machina_opportunities import ASSESSMENT_VERDICT_SCOUT
-from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import (
     SignalActorKind,
     SignalReport,
     SignalReportCheck,
     SignalReportMonitoringAttempt,
 )
-from products.signals.backend.report_check_agent import agent_check_lane_available
+from products.signals.backend.report_check_agent import agent_check_lane_available, source_check_skill_name
 from products.signals.backend.report_check_artefacts import write_check_cancelled, write_check_scheduled
 from products.signals.backend.report_check_execution import resolve_check_query
 from products.signals.backend.report_check_monitoring import MONITORING_ERROR_RETRY_AFTER
@@ -234,14 +232,10 @@ def _without_unrunnable_agent_specs(report: SignalReport, specs: list[CheckSpec]
 
 
 def _with_source_skill_name(spec: CheckSpec, source_products: Sequence[str]) -> CheckSpec:
-    # A Cloud Ex Machina verdict needs its own scout; the fallback lane cannot answer it.
-    if (
-        spec.kind != SignalReportCheck.Kind.AGENT
-        or spec.config.get("skill_name")
-        or SignalSourceProduct.CLOUD_EX_MACHINA not in source_products
-    ):
+    if spec.kind != SignalReportCheck.Kind.AGENT or spec.config.get("skill_name"):
         return spec
-    return spec.model_copy(update={"config": {**spec.config, "skill_name": ASSESSMENT_VERDICT_SCOUT}})
+    skill_name = source_check_skill_name(source_products)
+    return spec if skill_name is None else spec.model_copy(update={"config": {**spec.config, "skill_name": skill_name}})
 
 
 def _stored_config(report: SignalReport, kind: str, config: dict) -> dict:

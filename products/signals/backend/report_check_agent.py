@@ -17,6 +17,7 @@ them, so `skill_name` is optional: a check that names none runs on the fleet's f
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -31,6 +32,8 @@ from posthog.dataclasses import frozen
 from posthog.models import Team
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
+from products.signals.backend.emission.cloud_ex_machina_opportunities import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import SignalReport, SignalReportArtefact, SignalReportCheck, SignalScoutConfig
 from products.signals.backend.report_check_telemetry import capture_report_check_dispatch
 from products.signals.backend.report_checks import AgentCheckConfig, parse_check_config
@@ -95,6 +98,12 @@ class CheckDispatchRefusal:
     reason: str
     detail: str
     retryable: bool
+
+
+def source_check_skill_name(source_products: Iterable[str]) -> str | None:
+    """The lane an `agent` check of a report from these sources gets when its author named none."""
+    # A Cloud Ex Machina verdict needs its own scout; the fallback lane cannot answer it.
+    return ASSESSMENT_VERDICT_SCOUT if SignalSourceProduct.CLOUD_EX_MACHINA in source_products else None
 
 
 def resolve_check_skill_name(config: AgentCheckConfig, canonical_team_id: int | None = None) -> str:
