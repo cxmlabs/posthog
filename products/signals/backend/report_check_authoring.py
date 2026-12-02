@@ -26,6 +26,7 @@ import structlog
 from posthog.dataclasses import frozen
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_MIN_SOAK_HOURS, ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.models import (
     SignalActorKind,
     SignalReport,
@@ -232,10 +233,14 @@ def _without_unrunnable_agent_specs(report: SignalReport, specs: list[CheckSpec]
 
 
 def _with_source_skill_name(spec: CheckSpec, source_products: Sequence[str]) -> CheckSpec:
-    if spec.kind != SignalReportCheck.Kind.AGENT or spec.config.get("skill_name"):
+    if spec.kind != SignalReportCheck.Kind.AGENT:
         return spec
-    skill_name = source_check_skill_name(source_products)
-    return spec if skill_name is None else spec.model_copy(update={"config": {**spec.config, "skill_name": skill_name}})
+    skill_name = spec.config.get("skill_name") or source_check_skill_name(source_products)
+    if skill_name is not None and skill_name != spec.config.get("skill_name"):
+        spec = spec.model_copy(update={"config": {**spec.config, "skill_name": skill_name}})
+    if skill_name == ASSESSMENT_VERDICT_SCOUT and spec.soak_hours < ASSESSMENT_VERDICT_MIN_SOAK_HOURS:
+        spec = spec.model_copy(update={"soak_hours": ASSESSMENT_VERDICT_MIN_SOAK_HOURS})
+    return spec
 
 
 def _stored_config(report: SignalReport, kind: str, config: dict) -> dict:
