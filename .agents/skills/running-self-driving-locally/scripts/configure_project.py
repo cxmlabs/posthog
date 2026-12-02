@@ -6,8 +6,8 @@ import json
 from posthog.models import Organization, Team, User
 
 from products.feature_flags.backend.models.feature_flag import FeatureFlag
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
-    ASSESSMENT_VERDICT_SCOUT,
     ASSESSMENT_VERDICT_SKILL_BODY,
     ASSESSMENT_VERDICT_SKILL_DESCRIPTION,
 )
