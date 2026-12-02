@@ -121,7 +121,7 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     sync_with_source=True,
     partition_field="updated_at",
     fields=CLOUD_EX_MACHINA_FIELDS,
-    where_clause="lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL",
+    where_clause="lifecycle_stage = 'qualified' AND deleted_at IS NULL",
     order_by="toFloat(cost_savings_annual) DESC",
     cursor_id_field="id",
     max_records=100,

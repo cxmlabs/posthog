@@ -52,7 +52,7 @@ def test_registered_under_plugin_source_key():
 
 def test_where_clause_keeps_live_opportunities_with_a_code_lever():
     assert CLOUD_EX_MACHINA_CONFIG.where_clause == (
-        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL"
+        "lifecycle_stage = 'qualified' AND deleted_at IS NULL"
     )
 
 
