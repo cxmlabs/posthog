@@ -56,6 +56,17 @@ def test_where_clause_keeps_live_opportunities_with_a_code_lever():
     )
 
 
+def test_long_description_is_never_rewritten():
+    assert CLOUD_EX_MACHINA_CONFIG.summarization_prompt is None
+
+
+def test_gate_judges_cost_not_security():
+    prompt = CLOUD_EX_MACHINA_CONFIG.actionability_prompt
+    assert prompt is not None
+    assert "cost" in prompt.lower()
+    assert "security" not in prompt.lower()
+
+
 def test_emits_contract_valid_signal_with_remediation():
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
     assert output is not None

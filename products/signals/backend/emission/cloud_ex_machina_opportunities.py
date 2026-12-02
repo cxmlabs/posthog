@@ -4,7 +4,7 @@ One row is one published cloud cost opportunity. Only a qualified opportunity wi
 emits: without a repository, research cannot reach the code and stops at pending input. A row with
 `deleted_at` set is a tombstone of an opportunity that Cloud Ex Machina withdrew, and never emits.
 
-The description is the title and the body, with no figures, because grouping embeds it. Savings, the
+The description is the title and the body, word for word and never summarized. Savings, the
 code location and links go to `extra`. The remediation plan of the opportunity goes to `remediation`,
 which research reads as authoritative guidance. The agent guidance ends with a rule for the follow-up
 check: the daily assessments of the opportunity tell whether the shipped fix held. An open pull request
@@ -20,7 +20,6 @@ from structlog import get_logger
 
 from products.signals.backend.contracts import SignalRemediation
 from products.signals.backend.emission._common import parse_json_list
-from products.signals.backend.emission._prompts import SCANNER_ACTIONABILITY_PROMPT, SCANNER_SUMMARIZATION_PROMPT
 from products.signals.backend.emission._scanner import extra_from, text_or_none
 from products.signals.backend.emission.fetchers.data_warehouse import data_warehouse_record_fetcher
 from products.signals.backend.emission.registry import SignalEmitterOutput, SignalSourceTableConfig
@@ -29,6 +28,25 @@ logger = get_logger(__name__)
 
 SOURCE_KEY = "CloudExMachina"
 SCHEMA_NAME = "opportunities"
+
+COST_ACTIONABILITY_PROMPT = """You are a cloud cost engineer triaging cost opportunities. Given an opportunity, determine if it is actionable — a change to code, infrastructure or configuration that an engineer could make to lower the cloud cost.
+
+An opportunity is ACTIONABLE if it describes:
+- A resource to remove, stop, downsize, reconfigure or move to a cheaper option
+- Infrastructure code, deployment settings or application code that causes avoidable cost
+- and similar waste with a fix path
+
+An opportunity is NOT_ACTIONABLE if it is:
+- Explicitly rejected or accepted as intended cost
+- Informational only, with no change to make
+
+When in doubt, classify as ACTIONABLE.
+
+<opportunity>
+{description}
+</opportunity>
+
+Respond with exactly one word: ACTIONABLE or NOT_ACTIONABLE"""
 
 _EXTRA_TEXT_FIELDS = (
     "repository_url",
@@ -126,7 +144,5 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     cursor_id_field="id",
     max_records=100,
     first_sync_lookback_days=30,
-    actionability_prompt=SCANNER_ACTIONABILITY_PROMPT,
-    summarization_prompt=SCANNER_SUMMARIZATION_PROMPT,
-    description_summarization_threshold_chars=2000,
+    actionability_prompt=COST_ACTIONABILITY_PROMPT,
 )
