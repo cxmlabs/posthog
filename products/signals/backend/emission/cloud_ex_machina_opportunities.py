@@ -86,8 +86,9 @@ ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
 ASSESSMENT_VERDICT_RULE = (
     "Read the rows of the warehouse table `cloudexmachina.opportunity_assessments` "
     "(`cloudexmachina.<prefix>.opportunity_assessments` when the source has a prefix) for the `opportunity_id` "
-    "of the check. Keep only the rows whose `assessment_date` is after the day of `window_start`, the merge time "
-    "of the report's fix pull request in the Monitoring brief: an earlier row cannot show the effect of the fix. "
+    "of the check. Keep only the rows whose `assessment_date` is after the day of `window_start` and not after "
+    "the day of `window_end`. `window_start` is the merge time of the report's fix pull request in the Monitoring "
+    "brief: an earlier row cannot show the effect of the fix, and a later row is outside the Monitoring window. "
     "Take the kept row with the latest `assessment_date`. "
     "`verdict` = `saving_supported` means the fix held (passed). `cost_rose` means it did not hold (failed). "
     "`not_yet` or `cannot_tell` means not yet known (inconclusive). "
@@ -96,7 +97,8 @@ ASSESSMENT_VERDICT_RULE = (
 
 VERIFICATION_RULE = (
     "Verification: after the fix ships, schedule one `agent` check with `skill_name` = "
-    f"`{ASSESSMENT_VERDICT_SCOUT}`. Its instructions name `opportunity_id` = '{{opportunity_id}}' and state "
+    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of 72 or more, because the assessments are daily. "
+    "Its instructions name `opportunity_id` = '{opportunity_id}' and state "
     "this rule: " + ASSESSMENT_VERDICT_RULE.replace("{", "{{").replace("}", "}}")
 )
 
@@ -127,6 +129,7 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
    FROM cloudexmachina.opportunity_assessments
    WHERE opportunity_id = '<opportunity_id>'
      AND toDate(assessment_date) > toDate(parseDateTimeBestEffort('<window_start>'))
+     AND toDate(assessment_date) <= toDate(parseDateTimeBestEffort('<window_end>'))
    ORDER BY assessment_date DESC
    LIMIT 30
    ```
