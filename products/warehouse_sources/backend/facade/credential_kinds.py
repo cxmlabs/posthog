@@ -290,6 +290,7 @@ CREDENTIAL_KINDS: Mapping[str, str] = {
     "Clockify": "clockify",
     "Clockodo": "clockodo",
     "Close": "close",
+    "CloudExMachina": "cloud-ex-machina",
     "Cloudability": "cloudability",
     "Cloudbeds": "cloudbeds",
     "Cloudflare": "cloudflare",
