@@ -41,16 +41,21 @@ EPOCH = "1970-01-01T00:00:00Z"
 
 # One flat row per published cloud cost opportunity, sorted ascending on `updated_at`.
 OPPORTUNITIES = "opportunities"
-INCREMENTAL_FIELDS: dict[str, list[IncrementalField]] = {
-    OPPORTUNITIES: [
-        {
-            "label": "updated_at",
-            "type": IncrementalFieldType.DateTime,
-            "field": "updated_at",
-            "field_type": IncrementalFieldType.DateTime,
-        }
-    ]
+# One row per published opportunity and measured billing day, sorted ascending on `updated_at`.
+OPPORTUNITY_ASSESSMENTS = "opportunity_assessments"
+ENDPOINTS: dict[str, tuple[str, list[str]]] = {
+    OPPORTUNITIES: ("/opportunities/export", ["id"]),
+    OPPORTUNITY_ASSESSMENTS: ("/opportunity-assessments/export", ["opportunity_id", "assessment_date"]),
 }
+UPDATED_AT_FIELD: list[IncrementalField] = [
+    {
+        "label": "updated_at",
+        "type": IncrementalFieldType.DateTime,
+        "field": "updated_at",
+        "field_type": IncrementalFieldType.DateTime,
+    }
+]
+INCREMENTAL_FIELDS: dict[str, list[IncrementalField]] = dict.fromkeys(ENDPOINTS, UPDATED_AT_FIELD)
 
 
 CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
@@ -85,7 +90,26 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "published_at": "When Cloud Ex Machina published the opportunity.",
             "updated_at": "When the opportunity, its code lever, its pull request or its plan last changed.",
         },
-    }
+    },
+    OPPORTUNITY_ASSESSMENTS: {
+        "description": "The measured saving of one published Cloud Ex Machina opportunity on one billing day.",
+        "docs_url": DOCS_URL,
+        "columns": {
+            "opportunity_id": "The UUID of the opportunity.",
+            "assessment_date": "The date of the measured billing day.",
+            "verdict": "The verdict of the day: `saving_supported`, `cost_rose`, `not_yet` or `cannot_tell`.",
+            "cannot_tell_reason": "Why the verdict is `cannot_tell`, empty otherwise.",
+            "baseline_cost_amount": "The cost of the resource before the change, in `cost_currency_code`.",
+            "observed_cost_amount": "The cost of the resource on the billing day, in `cost_currency_code`.",
+            "measured_saving_amount": "The baseline cost minus the observed cost, in `cost_currency_code`.",
+            "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
+            "measurement_mode": "How Cloud Ex Machina measured the saving.",
+            "assessment_confidence": "The confidence of the measurement.",
+            "is_assessment_final": "True when later billing data cannot change the row.",
+            "computed_at": "When Cloud Ex Machina computed the figures.",
+            "updated_at": "The later of `computed_at` and the publication time of the opportunity. The export orders and pages on it.",
+        },
+    },
 }
 
 
@@ -157,7 +181,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
 
 Your Cloud Ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
 
-Each row is one opportunity: the resource, the savings, the effort and, when known, the code that drives the cost.""",
+The `opportunities` table holds one row per opportunity: the resource, the savings, the effort and, when known, the code that drives the cost. The `opportunity_assessments` table holds one row per opportunity and billing day.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
             docsUrl="https://posthog.com/docs/cdp/sources/cloud-ex-machina",
             fields=cast(
@@ -200,7 +224,7 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
         force_refresh: bool = False,
         api_version: str | None = None,
     ) -> list[SourceSchema]:
-        return build_endpoint_schemas([OPPORTUNITIES], INCREMENTAL_FIELDS, names)
+        return build_endpoint_schemas(list(ENDPOINTS), INCREMENTAL_FIELDS, names)
 
     def get_canonical_descriptions(self) -> CanonicalDescriptions:
         return CANONICAL_DESCRIPTIONS
@@ -229,8 +253,9 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
         resumable_source_manager: ResumableSourceManager[CloudExMachinaResumeConfig],
         inputs: SourceInputs,
     ) -> SourceResponse:
-        if inputs.schema_name != OPPORTUNITIES:
+        if inputs.schema_name not in ENDPOINTS:
             raise ValueError(f"Unknown Cloud Ex Machina schema '{inputs.schema_name}'")
+        path, primary_keys = ENDPOINTS[inputs.schema_name]
 
         incremental = inputs.should_use_incremental_field
         rest_config: RESTAPIConfig = {
@@ -244,9 +269,9 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
             },
             "resources": [
                 {
-                    "name": OPPORTUNITIES,
+                    "name": inputs.schema_name,
                     "endpoint": {
-                        "path": "/opportunities/export",
+                        "path": path,
                         "params": {"limit": PAGE_SIZE},
                         "data_selector": "results",
                         "data_selector_required": True,
@@ -281,8 +306,8 @@ Each row is one opportunity: the resource, the savings, the effort and, when kno
             initial_paginator_state={"cursor": resume.cursor} if resume else None,
         )
         return SourceResponse(
-            name=OPPORTUNITIES,
+            name=inputs.schema_name,
             items=lambda: resource,
-            primary_keys=["id"],
+            primary_keys=primary_keys,
             sort_mode="asc",
         )
