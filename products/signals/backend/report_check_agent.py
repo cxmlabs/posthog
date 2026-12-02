@@ -102,8 +102,9 @@ class CheckDispatchRefusal:
 
 def source_check_skill_name(source_products: Iterable[str]) -> str | None:
     """The lane an `agent` check of a report from these sources gets when its author named none."""
-    # A Cloud Ex Machina verdict needs its own scout; the fallback lane cannot answer it.
-    return ASSESSMENT_VERDICT_SCOUT if SignalSourceProduct.CLOUD_EX_MACHINA in source_products else None
+    # A Cloud Ex Machina verdict needs its own scout; a mixed-source report keeps the fallback lane for its other checks.
+    products = set(source_products)
+    return ASSESSMENT_VERDICT_SCOUT if products and products <= {SignalSourceProduct.CLOUD_EX_MACHINA} else None
 
 
 def resolve_check_skill_name(config: AgentCheckConfig, canonical_team_id: int | None = None) -> str:

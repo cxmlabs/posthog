@@ -3380,6 +3380,12 @@ class TestResearchAuthoredChecks(APIBaseTest):
             ("cxm_omitted", [SignalSourceProduct.CLOUD_EX_MACHINA], {}, ASSESSMENT_VERDICT_SCOUT),
             ("cxm_named", [SignalSourceProduct.CLOUD_EX_MACHINA], {"skill_name": _OTHER_SKILL}, _OTHER_SKILL),
             ("other_source_omitted", [SignalSourceProduct.ERROR_TRACKING], {}, None),
+            (
+                "mixed_sources_omitted",
+                [SignalSourceProduct.CLOUD_EX_MACHINA, SignalSourceProduct.ERROR_TRACKING],
+                {},
+                None,
+            ),
         ]
     )
     def test_cloud_ex_machina_agent_spec_routes_to_the_assessment_verdict_scout(
