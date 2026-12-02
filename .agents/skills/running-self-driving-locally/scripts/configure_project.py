@@ -81,7 +81,7 @@ elif (skill.body, skill.description) != (ASSESSMENT_VERDICT_SKILL_BODY, ASSESSME
     )
 # A Monitoring check needs an enabled lane. A scheduled run evaluates the pre-check first, and `SELECT 0` skips it,
 # so the scout runs only for a check. It emits nothing, so the inactivity sweep must not pause it.
-verdict_config, verdict_created = SignalScoutConfig.objects.get_or_create(
+verdict_config, verdict_created = SignalScoutConfig.objects.for_team(1).get_or_create(
     team_id=1, skill_name=ASSESSMENT_VERDICT_SCOUT, defaults={"precheck_query": "SELECT 0", "auto_pause_exempt": True}
 )
 if not verdict_created and scouts != "keep":
