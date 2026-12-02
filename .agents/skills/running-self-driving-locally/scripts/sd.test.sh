@@ -124,5 +124,21 @@ check "a failed run" failed "$(verdict 1 6 failed '')"
 check "a pull request" finished "$(verdict 1 8 in_progress https://github.com/o/r/pull/1)"
 check "no run yet" continue "$(verdict 0 6 none '')"
 
+# The whole watch loop, with a spend that grows by 1 USD at each reading
+watch_case() (
+    echo 10 >"$workdir/spend"
+    fixture="$1"
+    spend() { cat "$workdir/spend" && echo $(($(cat "$workdir/spend") + 1)) >"$workdir/spend"; }
+    cmd_spend() { echo total; }
+    python_file() { echo "$fixture"; }
+    cmd_cancel() { echo "cancel $1"; }
+    sleep() { :; }
+    out="$(cmd_watch 2 2>&1)"
+    echo "$? $(echo "$out" | grep -c 'this run:') $(echo "$out" | grep '^cancel')"
+)
+check "above the limit, watch cancels that report only and exits 2" "2 3 cancel report-1" "$(watch_case 'in_progress||report-1|x')"
+check "a ready report ends the watch without a cancel" "0 1 " "$(watch_case 'ready||report-1|x')"
+check "a failed report exits 1" "1 1 " "$(watch_case 'failed||report-1|x')"
+
 [ "$failures" -eq 0 ] || { echo "$failures failure(s)"; exit 1; }
 echo "all tests pass"
