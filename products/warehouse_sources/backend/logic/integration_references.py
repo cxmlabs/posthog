@@ -21,7 +21,6 @@ from products.warehouse_sources.backend.facade.contracts import (
 from products.warehouse_sources.backend.logic.source_inputs import SourceInputsStore
 from products.warehouse_sources.backend.models.external_data_destination import ExternalDataDestination
 from products.warehouse_sources.backend.models.external_data_source import ExternalDataSource
-from products.warehouse_sources.backend.types import ExternalDataSourceType
 
 POINTER_SUFFIX = "_integration_id"
 # The name of the reference column. Inputs never hold the typed-in pointer, so the inputs search skips
@@ -106,10 +105,11 @@ def _can_use_kind(source_type: str, kind: str) -> bool:
     # The registry loads every source, so keep it off this module's import path.
     from products.warehouse_sources.backend.temporal.data_imports.sources.common.registry import (  # noqa: PLC0415 — heavy import
         SourceRegistry,
+        known_source_key,
     )
 
     try:
-        return SourceRegistry.get_source(ExternalDataSourceType(source_type)).credential_kind == kind
+        return SourceRegistry.get_source(known_source_key(source_type)).credential_kind == kind
     except ValueError:
         return True
 
