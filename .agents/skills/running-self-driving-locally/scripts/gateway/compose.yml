@@ -1,0 +1,38 @@
+# Started by `sd gateway`, which copies the config files to SD_CONFIG_DIR first.
+name: ph-gw
+
+services:
+    redis:
+        image: redis:7-alpine
+        container_name: ph-litellm-redis
+        command: redis-server --appendonly yes
+        restart: unless-stopped
+        volumes:
+            - spend:/data
+
+    litellm:
+        image: ghcr.io/berriai/litellm:v1.108.21
+        container_name: ph-litellm
+        command: --config /app/config.yaml --port 4000
+        env_file: ${SD_CONFIG_DIR:?}/gateway.env
+        restart: unless-stopped
+        depends_on: [redis]
+        volumes:
+            - ${SD_CONFIG_DIR:?}/litellm.yaml:/app/config.yaml:ro
+
+    caddy:
+        image: caddy:2.10.0
+        container_name: ph-gateway-stub
+        environment:
+            LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+        restart: unless-stopped
+        depends_on: [litellm]
+        # The gateway does not check who calls it, so it listens on this Mac only.
+        ports:
+            - 127.0.0.1:8080:8080
+        volumes:
+            - ${SD_CONFIG_DIR:?}/Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+    spend:
+        name: ph-litellm-redis
