@@ -239,6 +239,8 @@ exec flox activate -- python manage.py "$@"
 The first command creates the demo project. The second one prepares the agents (OAuth app, `tasks` flag, skills).
 
 Then run this code in `./pm shell`. It assumes that the demo project has ID 1.
+The `signals-report-monitoring` flag sends a merged report to `monitoring`, so its checks run before the report resolves.
+An `agent` check at the end of the window runs only for a project in `guaranteed_team_ids` of `signals-scout`, which also schedules scouts, so the empty list below skips that check.
 
 ```python
 import json
@@ -271,6 +273,8 @@ put(
 )
 # No scheduled scout, because each run costs money.
 put("signals-scout", {"guaranteed_team_ids": []})
+# A merged report goes to `monitoring` and its checks run, instead of resolving at merge.
+put("signals-report-monitoring", {})
 
 # PostHog drops a signal without an error when its source has no enabled row.
 SignalSourceConfig.objects.update_or_create(
