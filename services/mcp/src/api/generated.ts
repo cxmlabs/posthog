@@ -30497,9 +30497,14 @@ export namespace Schemas {
       date_created: string | null;
     }
 
+    export interface CloudExMachinaCodeLeverLocation {
+      repository: string;
+      paths: string[];
+    }
+
     export interface CloudExMachinaScannerFindingSignalExtra {
       repository_url: string | null;
-      code_paths: string[];
+      code_lever: CloudExMachinaCodeLeverLocation[];
       html_url: string | null;
       pull_request_url: string | null;
       pull_request_state: string | null;

@@ -2607,9 +2607,21 @@ class GithubSecretScanningScannerFindingSignalInput(SignalInputBase):
 # ── Cloud cost ────────────────────────────────────────────────────────────────────
 
 
+# The scout that answers the Monitoring check of a Cloud Ex Machina report. Defined here so the check path stays off `emission/`.
+ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
+# The assessments are daily, so a shorter soak ends before a post-merge assessment exists.
+ASSESSMENT_VERDICT_MIN_SOAK_HOURS = 72
+
+
+class CloudExMachinaCodeLeverLocation(ContractModel):
+    # Lowercase `owner/repo`, the form repository selection compares.
+    repository: str
+    paths: list[str]
+
+
 class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
     repository_url: str | None
-    code_paths: list[str]
+    code_lever: list[CloudExMachinaCodeLeverLocation]
     html_url: str | None
     pull_request_url: str | None
     pull_request_state: str | None

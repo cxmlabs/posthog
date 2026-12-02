@@ -1296,6 +1296,7 @@ def _write_research_checks(report: SignalReport, input: "MarkReportReadyInput | 
         specs=specs,
         checks_snapshot=input.checks_snapshot,
         monitoring_definitions_visible=input.checks_monitoring_enabled,
+        source_products=input.source_products,
         attribution=(
             ArtefactAttribution.from_task(input.checks_task_id)
             if input.checks_task_id

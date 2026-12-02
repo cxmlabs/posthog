@@ -30,6 +30,7 @@ from products.event_definitions.backend.models import PropertyDefinition
 from products.product_analytics.backend.facade.contracts import TrendsQueryRunResult
 from products.signals.backend.artefact_attribution import ArtefactAttribution
 from products.signals.backend.artefact_schemas import CheckResult, Dismissal, NoteArtefact
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.enums import SignalSourceProduct, SignalSourceType
 from products.signals.backend.models import (
     SignalReport,
@@ -116,6 +117,7 @@ from products.signals.backend.serializers import (
     SignalReportCheckReplacementSerializer,
     SignalReportCheckWriteSerializer,
 )
+from products.signals.backend.temporal.agentic.report import _team_runs_scouts
 from products.signals.backend.temporal.emitter import SignalEmitterInput
 from products.signals.backend.test.report_metric_test_fixtures import trends_metric_query
 from products.signals.backend.test.test_scout_harness_api import _authenticate_as_scout
@@ -3372,6 +3374,58 @@ class TestResearchAuthoredChecks(APIBaseTest):
         assert check.config["query"] == _PAGEVIEWS
         assert capture.call_args.kwargs["event"] == "signals_report_check_created"
         assert capture.call_args.kwargs["properties"]["check_status"] == SignalReportCheck.Status.PENDING
+
+    @parameterized.expand(
+        [
+            ("cxm_omitted", [SignalSourceProduct.CLOUD_EX_MACHINA], {}, ASSESSMENT_VERDICT_SCOUT, 72),
+            ("cxm_named", [SignalSourceProduct.CLOUD_EX_MACHINA], {"skill_name": _OTHER_SKILL}, _OTHER_SKILL, 24),
+            ("other_source_omitted", [SignalSourceProduct.ERROR_TRACKING], {}, None, 24),
+            (
+                "mixed_sources_omitted",
+                [SignalSourceProduct.CLOUD_EX_MACHINA, SignalSourceProduct.ERROR_TRACKING],
+                {},
+                None,
+                24,
+            ),
+        ]
+    )
+    def test_cloud_ex_machina_agent_spec_routes_to_the_assessment_verdict_scout(
+        self,
+        _name: str,
+        source_products: list[str],
+        skill: dict,
+        expected_skill_name: str | None,
+        expected_soak_hours: int,
+    ) -> None:
+        for lane in (FALLBACK_CHECK_SKILL_NAME, ASSESSMENT_VERDICT_SCOUT, _OTHER_SKILL):
+            LLMSkill.objects.get_or_create(team=self.team, name=lane, is_latest=True, deleted=False)
+            SignalScoutConfig.objects.get_or_create(team=self.team, skill_name=lane)
+        spec = self._spec(kind="agent", config={"instructions": "Read the verdict.", **skill})
+
+        result = create_checks_from_specs(
+            report=self.report,
+            specs=[spec],
+            attribution=ArtefactAttribution.system(),
+            source_products=source_products,
+        )
+
+        assert result.created[0].config.get("skill_name") == expected_skill_name
+        assert result.created[0].soak_minutes == expected_soak_hours * 60
+
+    @parameterized.expand(
+        [
+            ("cloud_ex_machina", [SignalSourceProduct.CLOUD_EX_MACHINA], True),
+            ("other_source", [SignalSourceProduct.ERROR_TRACKING], False),
+        ]
+    )
+    def test_research_offers_agent_checks_when_only_the_source_lane_runs(
+        self, _name: str, source_products: list[str], expected: bool
+    ) -> None:
+        LLMSkill.objects.get_or_create(team=self.team, name=ASSESSMENT_VERDICT_SCOUT, is_latest=True, deleted=False)
+        SignalScoutConfig.objects.get_or_create(team=self.team, skill_name=ASSESSMENT_VERDICT_SCOUT)
+
+        with patch("products.signals.backend.scout_harness.run_gates.check_fleet_gates", return_value=None):
+            assert _team_runs_scouts(self.team.id, source_products) is expected
 
     @parameterized.expand(
         [
