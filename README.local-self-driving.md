@@ -293,7 +293,7 @@ put("signals-report-monitoring", {})
 # Pause each scout that an earlier tick enabled, except the two that stay enabled.
 SignalScoutConfig.objects.for_team(1).exclude(
     skill_name__in=["cxm-assessment-verdict", "signals-scout-inbox-validation"]
-).update(enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER)
+).update(enabled=False, status=SignalScoutConfig.Status.PAUSED_BY_USER, pause_reason=None)
 
 # PostHog drops a signal without an error when its source has no enabled row.
 SignalSourceConfig.objects.update_or_create(

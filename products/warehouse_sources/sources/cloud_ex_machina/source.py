@@ -181,7 +181,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
 
 Your Cloud Ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
 
-Each row is one opportunity: the resource, the savings, the effort and, when known, the code that drives the cost.""",
+The `opportunities` table holds one row per opportunity: the resource, the savings, the effort and, when known, the code that drives the cost. The `opportunity_assessments` table holds one row per opportunity and billing day.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
             docsUrl="https://posthog.com/docs/cdp/sources/cloud-ex-machina",
             fields=cast(
