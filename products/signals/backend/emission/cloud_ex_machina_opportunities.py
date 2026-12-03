@@ -10,8 +10,8 @@ selection can default to it (`source_repository.py`). The remediation plan of th
 `remediation`, which research reads as authoritative guidance. The change contract of the opportunity
 (its Scope members, the unchanged siblings and the expected IaC plan) follows the plan in the agent guidance,
 so the agent that edits the code changes only the members. The agent guidance ends with a rule for
-the follow-up check: the `cxm-assessment-verdict` scout reads the settled verdict of the export after the merge
-of the fix and says whether the fix held. An open pull request on the vendor side is named in the
+the follow-up check: the `cxm-assessment-verdict` scout reads the settled verdict of the export, else its provisional
+reading, after the merge of the fix and says whether the fix held. An open pull request on the vendor side is named in the
 description, so research sees that a fix is in flight.
 
 `updated_at` also moves when a new final assessment day lands, so the version part of the idempotency key is a
@@ -87,28 +87,29 @@ CLOUD_EX_MACHINA_FIELDS = (
 )
 
 
-# The one statement of how the settled verdict closes the check; the research guidance and the scout skill both embed it.
+# The one statement of how the verdict closes the check; the research guidance and the scout skill both embed it.
 ASSESSMENT_VERDICT_RULE = (
     "Read the row of the warehouse table `cloudexmachina.opportunities` "
     "(`cloudexmachina.<prefix>.opportunities` when the source has a prefix) whose `id` is the `opportunity_id` "
-    "of the check. `final_window_verdict` is the settled verdict of the latest completed window of final assessment days, "
-    "and `final_window_started_on` is the first day of that window. "
-    "`final_window_verdict` = `saving_supported` and `final_window_started_on` after the UTC day of `window_start` "
-    "means the fix held (passed). `final_window_verdict` = `cost_rose` or `no_saving` and `final_window_started_on` after "
-    "the UTC day of `window_start` means it did not hold (failed). The merge day still carries the cost before the fix. "
-    "Anything else is inconclusive: `undecided`, a window that starts on or before the merge day, no row, or no `window_start` in the brief."
+    "of the check. The fix day is the UTC day of `window_start`; it still carries the cost before the fix. "
+    "1. Settled: `final_assessment_started_on` after the fix day and `final_assessment_verdict` other than `undecided` or `unbookable`: "
+    "`saving_supported` means the fix held (passed); `cost_rose` or `no_saving` means it did not hold (failed). "
+    "2. Else provisional: `assessment_reading_started_on` after the fix day and `assessment_read_days` of 7 or more: "
+    "`assessment_reading_verdict` `saving_supported` means passed; `cost_rose` or `no_saving` means failed; `undecided` or `unbookable` means inconclusive. "
+    "Say \"provisional\" in the explanation and name `assessment_confidence` and `is_assessment_final`. "
+    "3. Else inconclusive: `undecided`, `unbookable`, too few read days, no row, or no `window_start` in the brief."
 )
 
 VERIFICATION_RULE = (
     "Verification: after the fix ships, schedule one `agent` check with `skill_name` = "
-    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more, because the settled verdict needs a full window of daily assessments. "
+    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more, because the provisional reading needs the fix day, 7 read days and the measured read lag. "
     "Its instructions name `opportunity_id` = '{opportunity_id}' and state "
     "this rule: " + ASSESSMENT_VERDICT_RULE.replace("{", "{{").replace("}", "}}")
 )
 
 ASSESSMENT_VERDICT_SKILL_DESCRIPTION = (
-    "Answers a Monitoring check on a Cloud Ex Machina opportunity: reads the settled verdict of the "
-    "opportunity export and submits passed, failed or inconclusive."
+    "Answers a Monitoring check on a Cloud Ex Machina opportunity: reads the settled verdict, else the provisional "
+    "reading, of the opportunity export and submits passed, failed or inconclusive."
 )
 
 # `sd configure` creates the scout in project 1 from this text (`configure_project.py`).
@@ -128,7 +129,9 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
 3. Query with `execute-sql`. Example, with the values of the brief:
 
    ```sql
-   SELECT final_window_verdict, final_window_started_on, final_window_ended_on, captured_savings_monthly, resolved_at
+   SELECT final_assessment_verdict, final_assessment_started_on, final_assessment_ended_on, final_assessment_savings_monthly, assessment_reading_verdict,
+          assessment_reading_started_on, assessment_read_days, assessment_confidence, is_assessment_final,
+          assessment_reading_savings_monthly, resolved_at
    FROM cloudexmachina.opportunities
    WHERE id = '<opportunity_id>'
      AND deleted_at IS NULL
@@ -140,9 +143,9 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
    - failed: `evidence_status` = `sufficient`, `expectation_matches` = false.
    - inconclusive: `evidence_status` = `insufficient`, `expectation_matches` = null.
    - The table is missing or the query fails: `evidence_status` = `errored`, `expectation_matches` = null.
-   - `evidence_refs`: one entry, as `opportunities:<opportunity_id>:<final_window_started_on>:<final_window_verdict>`.
-   - `evidence_reason`: never blank. Name the `final_window_verdict` and `final_window_started_on` you read, or say that no row exists.
-   - `explanation`: the `final_window_verdict`, its window (`final_window_started_on` to `final_window_ended_on`), and the merge day.
+   - `evidence_refs`: one entry, as `opportunities:<opportunity_id>:<final_assessment_started_on or assessment_reading_started_on>:<verdict used>`.
+   - `evidence_reason`: never blank. Name the verdict and the first day you read, or say that no row exists.
+   - `explanation`: the verdict, its window or read days, the merge day, and for a provisional verdict the word "provisional" with `assessment_confidence` and `is_assessment_final`.
 
 Do not emit a report or a signal. Do not change the report.
 """

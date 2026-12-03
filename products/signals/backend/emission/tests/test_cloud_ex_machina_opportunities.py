@@ -3,7 +3,7 @@ import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_MIN_SOAK_HOURS, ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
     ASSESSMENT_VERDICT_RULE,
     ASSESSMENT_VERDICT_SKILL_BODY,
@@ -146,12 +146,14 @@ def test_check_rule_and_scout_skill_share_the_settled_verdict_rule():
     assert f"`{ASSESSMENT_VERDICT_SCOUT}`" in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in ASSESSMENT_VERDICT_SKILL_BODY
-    assert (
-        "`saving_supported` and `final_window_started_on` after the UTC day of `window_start`"
-        in ASSESSMENT_VERDICT_RULE
-    )
-    assert "`cost_rose` or `no_saving` and `final_window_started_on` after" in ASSESSMENT_VERDICT_RULE
-    assert "on or after" not in ASSESSMENT_VERDICT_RULE
+    assert "1. Settled: `final_assessment_started_on` after the fix day" in ASSESSMENT_VERDICT_RULE
+    assert "`saving_supported` means the fix held (passed); `cost_rose` or `no_saving` means it did not hold (failed)" in ASSESSMENT_VERDICT_RULE
+    assert "2. Else provisional: `assessment_reading_started_on` after the fix day and `assessment_read_days` of 7 or more" in ASSESSMENT_VERDICT_RULE
+    assert "`saving_supported` means passed; `cost_rose` or `no_saving` means failed" in ASSESSMENT_VERDICT_RULE
+    assert 'Say "provisional"' in ASSESSMENT_VERDICT_RULE and "`is_assessment_final`" in ASSESSMENT_VERDICT_RULE
+    assert "3. Else inconclusive: `undecided`, `unbookable`, too few read days" in ASSESSMENT_VERDICT_RULE
+    assert f"`soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more" in output.remediation.agent
+    assert ASSESSMENT_VERDICT_MIN_SOAK_HOURS == 240
     assert "kept row" not in ASSESSMENT_VERDICT_SKILL_BODY
     assert "FROM cloudexmachina.opportunities" in ASSESSMENT_VERDICT_SKILL_BODY
     assert "opportunity_assessments" not in ASSESSMENT_VERDICT_RULE
