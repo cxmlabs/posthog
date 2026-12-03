@@ -14,8 +14,8 @@ the follow-up check: the `cxm-assessment-verdict` scout reads the settled verdic
 of the fix and says whether the fix held. An open pull request on the vendor side is named in the
 description, so research sees that a fix is in flight.
 
-`updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
-of the idempotency key, and a changed opportunity returns to its report.
+`updated_at` also moves when a new final assessment day lands, so the version part of the idempotency key is a
+hash of the emitted content: a changed opportunity returns to its report, and a new assessment day alone does not.
 """
 
 import json
@@ -31,7 +31,7 @@ from products.signals.backend.contracts import (
     SignalRemediation,
 )
 from products.signals.backend.emission._common import parse_json_list
-from products.signals.backend.emission._scanner import extra_from, text_or_none
+from products.signals.backend.emission._scanner import extra_from, hashed_source_id, text_or_none
 from products.signals.backend.emission.fetchers.data_warehouse import data_warehouse_record_fetcher
 from products.signals.backend.emission.registry import SignalEmitterOutput, SignalSourceTableConfig
 
@@ -87,19 +87,16 @@ CLOUD_EX_MACHINA_FIELDS = (
 )
 
 
-# The one statement of how the settled verdict closes the check. The research guidance and the scout skill both
-# embed it. The koomo export computes the verdict on each opportunity row. `window_start` is the
-# `monitoring_started_at` of the report: the latest `merged_at` of its merged implementation pull requests, or the
-# start of Monitoring for a manual entry (`build_monitoring_run_note`).
+# The one statement of how the settled verdict closes the check; the research guidance and the scout skill both embed it.
 ASSESSMENT_VERDICT_RULE = (
     "Read the row of the warehouse table `cloudexmachina.opportunities` "
     "(`cloudexmachina.<prefix>.opportunities` when the source has a prefix) whose `id` is the `opportunity_id` "
     "of the check. `final_window_verdict` is the settled verdict of the latest completed window of final assessment days, "
     "and `final_window_started_on` is the first day of that window. "
-    "`final_window_verdict` = `saving_supported` and `final_window_started_on` on or after the UTC day of `window_start` "
-    "means the fix held (passed). `final_window_verdict` = `cost_rose` or `no_saving` and `final_window_started_on` on or after "
-    "the UTC day of `window_start` means it did not hold (failed). "
-    "Anything else is inconclusive: `undecided`, a window that starts before the fix, no row, or no `window_start` in the brief."
+    "`final_window_verdict` = `saving_supported` and `final_window_started_on` after the UTC day of `window_start` "
+    "means the fix held (passed). `final_window_verdict` = `cost_rose` or `no_saving` and `final_window_started_on` after "
+    "the UTC day of `window_start` means it did not hold (failed). The merge day still carries the cost before the fix. "
+    "Anything else is inconclusive: `undecided`, a window that starts on or before the merge day, no row, or no `window_start` in the brief."
 )
 
 VERIFICATION_RULE = (
@@ -123,7 +120,7 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
 ## Procedure
 
 1. Read the Monitoring brief. Take the `opportunity_id` from the check instructions or probe hints, and
-   take `window_start` and `window_end`.
+   take `window_start`.
 2. Apply this rule:
 
    {ASSESSMENT_VERDICT_RULE}
@@ -144,8 +141,8 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
    - inconclusive: `evidence_status` = `insufficient`, `expectation_matches` = null.
    - The table is missing or the query fails: `evidence_status` = `errored`, `expectation_matches` = null.
    - `evidence_refs`: one entry, as `opportunities:<opportunity_id>:<final_window_started_on>:<final_window_verdict>`.
-   - `evidence_reason`: never blank. Name the kept row and its verdict, or why no row was kept.
-   - `explanation`: the verdict of the latest kept row, its date, the merge day, and the number of kept rows.
+   - `evidence_reason`: never blank. Name the `final_window_verdict` and `final_window_started_on` you read, or say that no row exists.
+   - `explanation`: the `final_window_verdict`, its window (`final_window_started_on` to `final_window_ended_on`), and the merge day.
 
 Do not emit a report or a signal. Do not change the report.
 """
@@ -239,7 +236,12 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
         weight=1.0,
         extra=extra,
         remediation=remediation,
-        idempotency_key=f"{opportunity_id}:{extra['updated_at']}",
+        idempotency_key=hashed_source_id(
+            str(opportunity_id),
+            description,
+            json.dumps({key: value for key, value in extra.items() if key != "updated_at"}, sort_keys=True),
+            remediation.agent if remediation else None,
+        ),
     )
 
 
