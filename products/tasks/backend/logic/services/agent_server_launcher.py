@@ -421,9 +421,12 @@ class AgentServerLaunchMixin(SandboxBase):
         launch_started_prefix = "" if shell_repo_ready_file else f"{launch_started_at} && "
 
         if allowed_domains is not None:
+            # `agentsh exec` itself holds the launch exec's streams open. A Kubernetes exec ends
+            # only when its streams close, so detach them here (the server logs to a file in `inner`).
             return (
                 f"cd /scripts && {launch_started_prefix}{initialize_env_file} && "
-                f"({build_exec_prefix()} {ENV_WRAPPER_SCRIPT} bash -c {shlex.quote(inner)} & echo $! > /tmp/agent-server.pid)"
+                f"({build_exec_prefix()} {ENV_WRAPPER_SCRIPT} bash -c {shlex.quote(inner)} "
+                f"</dev/null >/dev/null 2>&1 & echo $! > /tmp/agent-server.pid)"
             )
         else:
             return (
