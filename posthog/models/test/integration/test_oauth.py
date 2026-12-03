@@ -219,7 +219,7 @@ class TestOauthIntegrationModel(BaseTest):
             params = {k: v[0] for k, v in parse_qs(url.partition("?")[2]).items()}
 
             assert params["prompt"] == "consent"
-            assert params["actor"] == "application"
+            assert params["actor"] == "app"
 
     def test_authorize_url_google_calendar(self):
         with self.settings(**self.mock_settings):
