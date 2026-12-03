@@ -6760,11 +6760,7 @@ def resolve_task_run_preview_redirect(
 
 
 def is_kubernetes_sandbox_url(sandbox_url: str) -> bool:
-    """Whether ``sandbox_url`` is the Pod IP of a Kubernetes sandbox Pod.
-
-    Thin facade wrapper for the same reason as ``is_hogland_sandbox_url``: presentation may not
-    import ``logic`` directly, so the command relay's sandbox-URL allowlist goes through this edge.
-    """
+    """Whether ``sandbox_url`` is the Pod IP of a Kubernetes sandbox Pod."""
     from products.tasks.backend.logic.services.agent_command import (  # noqa: PLC0415 — keep sandbox deps off the api import path
         is_kubernetes_sandbox_url as _is_kubernetes_sandbox_url,
     )
