@@ -412,7 +412,7 @@ SIGNAL_SOURCE_PRODUCT_LABELS: dict[SignalSourceProduct, str] = {
     SignalSourceProduct.AWS_GUARDDUTY: "AWS GuardDuty",
     SignalSourceProduct.AWS_INSPECTOR: "AWS Inspector",
     SignalSourceProduct.MICROSOFT_DEFENDER_CLOUD_APPS: "Microsoft Defender for Cloud Apps",
-    SignalSourceProduct.CLOUD_EX_MACHINA: "Cloud Ex Machina",
+    SignalSourceProduct.CLOUD_EX_MACHINA: "Cloud ex Machina",
     SignalSourceProduct.CLICKUP: "ClickUp",
     SignalSourceProduct.WRIKE: "Wrike",
     SignalSourceProduct.TRELLO: "Trello",

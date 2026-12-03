@@ -70236,7 +70236,7 @@ export namespace Schemas {
      * * `aws_guardduty` - AWS GuardDuty
      * * `aws_inspector` - AWS Inspector
      * * `microsoft_defender_cloud_apps` - Microsoft Defender for Cloud Apps
-     * * `cloud_ex_machina` - Cloud Ex Machina
+     * * `cloud_ex_machina` - Cloud ex Machina
      * * `clickup` - ClickUp
      * * `wrike` - Wrike
      * * `trello` - Trello
@@ -70616,7 +70616,7 @@ export namespace Schemas {
        * * `aws_guardduty` - AWS GuardDuty
        * * `aws_inspector` - AWS Inspector
        * * `microsoft_defender_cloud_apps` - Microsoft Defender for Cloud Apps
-       * * `cloud_ex_machina` - Cloud Ex Machina
+       * * `cloud_ex_machina` - Cloud ex Machina
        * * `clickup` - ClickUp
        * * `wrike` - Wrike
        * * `trello` - Trello
