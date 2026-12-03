@@ -71,6 +71,11 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "repository_url": "The URL of the main repository of the code lever.",
             "repository_namespace": "The owner and name of that repository.",
             "remediation_plan": "The remediation plan, in Markdown.",
+            "change_contract": (
+                "JSON object of `{members, unchanged_siblings, exclusions, target_predicate, expected_plan}`: the "
+                "Scope members to change, the Assets of the same type to leave unchanged, and the IaC plan the change "
+                "must produce. Empty when the opportunity has no population rule."
+            ),
             "remediation_locus": "Where the change lands: `cloud_config`, `application_code` or `infrastructure_code`.",
             "action_category": "The kind of change, for example `RIGHTSIZE`, `DELETE` or `SCHEDULE`.",
             "asset_type": "The type of the cloud resource.",
