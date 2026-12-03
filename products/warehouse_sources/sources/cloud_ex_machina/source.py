@@ -176,7 +176,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             name=self.source_type,
             category=DataWarehouseSourceCategory.FINANCE___ACCOUNTING,
             keywords=["cxm", "finops", "cloud cost"],
-            label="Cloud Ex Machina",
+            label="Cloud ex Machina",
             releaseStatus=ReleaseStatus.BETA,
             caption="""Enter your Cloud Ex Machina tenant, organization ID and API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
 

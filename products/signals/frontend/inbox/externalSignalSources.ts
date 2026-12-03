@@ -1318,8 +1318,8 @@ export const EXTERNAL_SIGNAL_SOURCES = [
     },
     {
         source: 'cloud_ex_machina',
-        label: 'Cloud Ex Machina',
-        category: 'Cloud cost',
+        label: 'Cloud ex Machina',
+        category: 'cost',
         watches: 'Surface qualified cloud cost opportunities that a code change can fix',
         dwSourceType: 'CloudExMachina',
         requiredTables: ['opportunities'],
