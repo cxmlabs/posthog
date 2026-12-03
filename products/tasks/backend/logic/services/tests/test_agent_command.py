@@ -104,6 +104,22 @@ class TestValidateSandboxUrl:
             assert result is not None
             assert "blocked range" in result
 
+    @pytest.mark.parametrize(
+        "provider,is_sandbox_pod,allowed",
+        [("kubernetes", True, True), ("kubernetes", False, False), (None, True, False)],
+        ids=["sandbox_pod", "unknown_pod_ip", "other_provider"],
+    )
+    def test_kubernetes_sandbox_pod_url_is_exempt_only_when_confirmed(self, provider, is_sandbox_pod, allowed):
+        with (
+            override_settings(SANDBOX_PROVIDER=provider),
+            patch(
+                "products.tasks.backend.logic.services.kubernetes_sandbox.is_sandbox_pod_url",
+                return_value=is_sandbox_pod,
+            ),
+        ):
+            result = validate_sandbox_url("http://10.8.0.12:8080")
+        assert (result is None) is allowed
+
     @patch("products.tasks.backend.logic.services.agent_command.socket.getaddrinfo")
     def test_ssrf_allows_public_ip(self, mock_getaddrinfo):
         mock_getaddrinfo.return_value = [
