@@ -182,3 +182,24 @@ async def test_lifespan_startup_prewarm_failure_still_reports_startup_complete()
     # A broken catalog must not fail worker startup (respawn loops); the worker serves
     # cold and the registry's lazy loading retries on first use.
     assert driver.sent == [{"type": "lifespan.startup.complete"}, {"type": "lifespan.shutdown.complete"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "debug,self_capture,initializes",
+    [(False, True, True), (True, True, True), (False, False, False)],
+)
+async def test_self_capture_wrapper_initializes_whenever_self_capture_is_on(debug, self_capture, initializes) -> None:
+    from posthog.asgi import self_capture_wrapper
+
+    app = mock.AsyncMock()
+    with (
+        override_settings(DEBUG=debug, SELF_CAPTURE=self_capture),
+        mock.patch("posthog.utils.initialize_self_capture_api_token", new_callable=mock.AsyncMock) as initialize,
+    ):
+        wrapped = self_capture_wrapper(app)
+        await wrapped({"type": "http"}, mock.AsyncMock(), mock.AsyncMock())
+        await wrapped({"type": "http"}, mock.AsyncMock(), mock.AsyncMock())
+
+    assert initialize.await_count == (1 if initializes else 0)
+    assert app.await_count == 2
