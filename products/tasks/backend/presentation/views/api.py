@@ -4580,6 +4580,10 @@ class TaskRunViewSet(TeamAndOrgViewSetMixin, viewsets.GenericViewSet):
             with internal_requests_session() as session:
                 return session.post(command_url, **request_kwargs)
 
+        if tasks_facade.is_kubernetes_sandbox_url(sandbox_url):
+            # A Pod's agent server must not steer the web pod's POST to another address.
+            request_kwargs["allow_redirects"] = False
+
         return http_requests.post(command_url, **request_kwargs)
 
     @validated_request(

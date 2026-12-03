@@ -18904,6 +18904,7 @@ class TestTaskRunCommandAPI(BaseTaskAPITest):
         self.assertEqual(response.status_code, expected_status)
         if pod_accepted:
             self.assertEqual(mock_post.call_args[0][0], "http://10.8.0.12:8080/command")
+            self.assertIs(mock_post.call_args.kwargs["allow_redirects"], False)
         else:
             self.assertIn("Invalid sandbox URL", response.json()["error"])
             mock_post.assert_not_called()

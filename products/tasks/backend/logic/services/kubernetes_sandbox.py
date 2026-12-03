@@ -131,8 +131,7 @@ def _pod_name(config_name: str) -> str:
 
 
 def _resources(config: SandboxConfig) -> k8s.V1ResourceRequirements:
-    # Requests equal limits, also for burstable runs: Autopilot sets the limit to the request
-    # when bursting is off, so a lower request would shrink the sandbox below config.
+    # Requests equal limits: Autopilot sets the limit to the request when bursting is off.
     limits = {"cpu": f"{config.cpu_cores:g}", "memory": f"{int(config.memory_gb * 1024)}Mi"}
     requests = dict(limits)
     if settings.SANDBOX_K8S_EPHEMERAL_STORAGE:
@@ -367,8 +366,7 @@ class KubernetesSandbox(AgentServerLaunchMixin):
 
     @staticmethod
     def _delete_finished_pods(api: k8s.CoreV1Api) -> None:
-        # A worker that timed out or crashed leaves its Failed or Succeeded Pod behind, with the
-        # run credentials in its env. The sandbox Role has no deletecollection, so delete by name.
+        # A crashed worker leaves a finished Pod with run credentials in its env; the Role has no deletecollection, so delete by name.
         for phase in ("Failed", "Succeeded"):
             try:
                 pods = api.list_namespaced_pod(
