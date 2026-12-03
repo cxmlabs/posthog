@@ -10,11 +10,13 @@ from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
     ASSESSMENT_VERDICT_SKILL_BODY,
     ASSESSMENT_VERDICT_SKILL_DESCRIPTION,
+    SOURCE_KEY as CLOUD_EX_MACHINA_SOURCE_KEY,
 )
 from products.signals.backend.models import SignalScoutConfig, SignalSourceConfig, SignalTeamConfig
 from products.signals.backend.scout_harness.config_registry import ensure_scout_category
 from products.skills.backend.api.skill_services import create_skill, publish_skill_version
 from products.skills.backend.models.skills import LLMSkill
+from products.warehouse_sources.backend.facade.models import ExternalDataSource
 
 VALIDATION_SCOUT = "signals-scout-inbox-validation"
 DREAMING_SCOUT = "signals-scout-dreaming"
@@ -153,6 +155,11 @@ elif scouts == "off" or (
 for product in ("github", "linear"):
     SignalSourceConfig.objects.get_or_create(
         team_id=1, source_product=product, source_type="issue", defaults={"enabled": True}
+    )
+# The row needs a connected source: run `sd configure` again after you connect Cloud Ex Machina.
+if ExternalDataSource.objects.filter(team_id=1, source_type=CLOUD_EX_MACHINA_SOURCE_KEY).exclude(deleted=True).exists():
+    SignalSourceConfig.objects.get_or_create(
+        team_id=1, source_product="cloud_ex_machina", source_type="scanner_finding", defaults={"enabled": True}
     )
 
 # A person starts each pull request.

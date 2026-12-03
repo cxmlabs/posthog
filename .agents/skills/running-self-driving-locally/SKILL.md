@@ -85,7 +85,7 @@ $SD start
 $SD configure
 ```
 
-The first start takes up to 45 minutes. `configure` creates the demo project (about 8 minutes the first time) and sets the flags and the signal sources. You can run it again: it keeps what a person changed.
+The first start takes up to 45 minutes. `configure` creates the demo project (about 8 minutes the first time) and sets the flags and the signal sources. You can run it again: it keeps what a person changed. Run it again after you connect the Cloud Ex Machina source: it creates that signal source row only when the source exists.
 
 Check, then report to the person:
 
