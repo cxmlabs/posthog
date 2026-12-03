@@ -85,7 +85,7 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.extra["cost_savings_annual"] == "12000.5"
     assert output.remediation is not None and output.remediation.agent.startswith(OPPORTUNITY["remediation_plan"])
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
-    assert "`cloudexmachina.opportunity_assessments`" in output.remediation.agent
+    assert "`cloudexmachina.opportunities`" in output.remediation.agent
     assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
     assert output.idempotency_key == f"{OPPORTUNITY['id']}:{OPPORTUNITY['updated_at']}"
 
@@ -132,14 +132,23 @@ def test_change_contract_rides_extra_and_sits_between_the_plan_and_the_verificat
     assert "0 to destroy and 0 to replace" in agent
 
 
-def test_check_rule_and_scout_skill_share_the_merge_anchored_verdict_rule():
+@pytest.mark.parametrize(
+    "outcome,needle",
+    [
+        ("passed", "`final_window_verdict` = `saving_supported` and `final_window_started_on` on or after"),
+        ("failed", "`final_window_verdict` = `cost_rose` or `no_saving`"),
+        ("inconclusive", "Anything else is inconclusive: `undecided`"),
+    ],
+)
+def test_check_rule_and_scout_skill_share_the_settled_verdict_rule(outcome, needle):
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
     assert output is not None and output.remediation is not None
     assert f"`{ASSESSMENT_VERDICT_SCOUT}`" in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in output.remediation.agent
     assert ASSESSMENT_VERDICT_RULE in ASSESSMENT_VERDICT_SKILL_BODY
-    assert "after the UTC day of `window_start` and not after the UTC day of `window_end`" in ASSESSMENT_VERDICT_RULE
-    assert "toDate(toTimeZone(parseDateTimeBestEffort('<window_start>'), 'UTC'))" in ASSESSMENT_VERDICT_SKILL_BODY
+    assert needle in ASSESSMENT_VERDICT_RULE
+    assert "FROM cloudexmachina.opportunities" in ASSESSMENT_VERDICT_SKILL_BODY
+    assert "opportunity_assessments" not in ASSESSMENT_VERDICT_RULE
 
 
 def test_open_pull_request_is_named_in_description():
