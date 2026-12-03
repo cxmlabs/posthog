@@ -950,7 +950,8 @@ class OauthIntegration:
                 # Linear skips its approval screen once the app is authorized, and that screen holds
                 # the only workspace switcher, so without `prompt=consent` a person with more than
                 # one workspace can never connect anything but the first one.
-                additional_authorize_params={"actor": "application", "prompt": "consent"},
+                # `app` replaces `actor=application`, which Linear deprecated and refuses for newer apps.
+                additional_authorize_params={"actor": "app", "prompt": "consent"},
                 token_url="https://api.linear.app/oauth/token",
                 token_info_url="https://api.linear.app/graphql",
                 token_info_graphql_query="{ viewer { organization { id name urlKey } } }",
