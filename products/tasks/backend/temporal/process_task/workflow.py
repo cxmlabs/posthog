@@ -1234,6 +1234,7 @@ class ProcessTaskWorkflow(PostHogWorkflow):
                 pending.snapshot.pr_url,
                 pending.attention,
                 extra_instructions=self.context.ci_prompt,
+                change_contract=pending.snapshot.change_contract_required,
             )
         self._last_active_time = workflow.now()
         await self._send_followup_to_sandbox(ci_message, [], user_originated=False)

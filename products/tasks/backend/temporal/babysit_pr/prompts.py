@@ -1,7 +1,7 @@
 import textwrap
 from collections.abc import Sequence
 
-from products.tasks.backend.prompts import SHELL_EFFICIENCY_INSTRUCTION
+from products.tasks.backend.prompts import CHANGE_CONTRACT_PLAN_CHECK, SHELL_EFFICIENCY_INSTRUCTION
 from products.tasks.backend.temporal.babysit_pr.snapshot import (
     AttentionSet,
     CommentItem,
@@ -63,11 +63,14 @@ def build_wake_prompt(
     pr_url: str,
     attention: AttentionSet,
     extra_instructions: str | None = None,
+    change_contract: bool = False,
 ) -> str:
     sections = [
         f"You are re-entering this run to move the pull request you opened toward ready to merge: {pr_url}",
         "Below is exactly what changed since your last turn. Address only these items, in this order: "
-        "review feedback first, then failing CI, then merge conflicts. Commit and push to the existing PR branch.",
+        "review feedback first, then failing CI, then merge conflicts"
+        + (", then the change contract plan check" if change_contract else "")
+        + ". Commit and push to the existing PR branch.",
         MERGE_PROHIBITION,
     ]
     if attention.threads:
@@ -93,6 +96,8 @@ def build_wake_prompt(
             "conflicts. If a conflict resolution would decide intended behavior (two plausible resolutions), do not "
             "guess: post a PR comment laying out the options and stop."
         )
+    if change_contract:
+        sections.append(CHANGE_CONTRACT_PLAN_CHECK)
     sections.append(CI_TRUST_AND_LIMITS)
     if extra_instructions:
         sections.append(extra_instructions)
