@@ -7,7 +7,9 @@ emits: without a repository, research cannot reach the code and stops at pending
 The description is the title and the body, word for word and never summarized. Savings, the
 code lever and links go to `extra`. The code lever keeps each repository with its paths, so repository
 selection can default to it (`source_repository.py`). The remediation plan of the opportunity goes to
-`remediation`, which research reads as authoritative guidance. The agent guidance ends with a rule for
+`remediation`, which research reads as authoritative guidance. The change contract of the opportunity
+(its Scope members, the unchanged siblings and the expected IaC plan) follows the plan in the agent guidance,
+so the agent that edits the code changes only the members. The agent guidance ends with a rule for
 the follow-up check: the `cxm-assessment-verdict` scout reads the daily assessments that follow the merge
 of the fix and says whether the fix held. An open pull request on the vendor side is named in the
 description, so research sees that a fix is in flight.
@@ -16,6 +18,7 @@ description, so research sees that a fix is in flight.
 of the idempotency key, and a changed opportunity returns to its report.
 """
 
+import json
 from typing import Any
 
 from structlog import get_logger
@@ -23,6 +26,8 @@ from structlog import get_logger
 from products.signals.backend.contracts import (
     ASSESSMENT_VERDICT_MIN_SOAK_HOURS,
     ASSESSMENT_VERDICT_SCOUT,
+    CloudExMachinaChangeContract,
+    CloudExMachinaContractAsset,
     SignalRemediation,
 )
 from products.signals.backend.emission._common import parse_json_list
@@ -77,6 +82,7 @@ CLOUD_EX_MACHINA_FIELDS = (
     "description",
     "code_lever",
     "remediation_plan",
+    "change_contract",
     *_EXTRA_TEXT_FIELDS,
 )
 
@@ -160,6 +166,46 @@ def _code_lever(raw_code_lever: Any) -> list[dict[str, Any]]:
     return lever
 
 
+def _change_contract(raw_change_contract: Any) -> CloudExMachinaChangeContract | None:
+    """The change contract of the row, or None when the opportunity has no population rule. A malformed value raises."""
+    if isinstance(raw_change_contract, str):
+        raw_change_contract = json.loads(raw_change_contract) if text_or_none(raw_change_contract) else None
+    if raw_change_contract is None:
+        return None
+    return CloudExMachinaChangeContract.model_validate(raw_change_contract)
+
+
+def _contract_asset_line(asset: CloudExMachinaContractAsset) -> str:
+    parent = f" in `{asset.parent_name}`" if asset.parent_name else ""
+    region = f", region `{asset.region}`" if asset.region else ""
+    return f"  - {asset.asset_type} `{asset.name}`{parent}, account `{asset.account_id}`{region}"
+
+
+def _render_change_contract(contract: CloudExMachinaChangeContract) -> str:
+    expected = contract.expected_plan
+    lines = ["Change contract:", "- Change only these members:"]
+    lines += [_contract_asset_line(asset) for asset in contract.members] or ["  - none"]
+    lines.append("- Keep these siblings unchanged. The change must not reach them, also not through a shared default:")
+    lines += [_contract_asset_line(asset) for asset in contract.unchanged_siblings] or ["  - none"]
+    if contract.exclusions:
+        lines.append("- These exclusions stay out of the change:")
+        lines += [
+            f"  - `{exclusion.predicate}`" + (f": {exclusion.reason}" if exclusion.reason else "")
+            for exclusion in contract.exclusions
+        ]
+    if contract.target_predicate:
+        target = json.dumps(contract.target_predicate, sort_keys=True)
+        lines.append(f"- The billing target state after the change: `{target}`")
+    lines += [
+        f"- The IaC plan must update each member in place (`member_action` = `{expected.member_action}`), "
+        f"change no sibling (`sibling_action` = `{expected.sibling_action}`), "
+        f"and show {expected.destroy_count} to destroy and {expected.replace_count} to replace.",
+        "- Read the plan before you end the turn. A red plan, or a plan with empty output, is a problem to report, "
+        "never a pass.",
+    ]
+    return "\n".join(lines)
+
+
 def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -> SignalEmitterOutput | None:
     try:
         opportunity_id = record["id"]
@@ -171,9 +217,11 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
     if not opportunity_id or not title:
         return None
 
+    contract = _change_contract(record.get("change_contract"))
     extra: dict[str, Any] = {
         **extra_from(record, _EXTRA_TEXT_FIELDS),
         "code_lever": _code_lever(record.get("code_lever")),
+        "change_contract": contract.model_dump() if contract else None,
     }
     description = f"{title}\n{body}" if (body := text_or_none(record.get("description"))) else str(title)
     if extra["pull_request_url"] and extra["pull_request_state"] == "open":
@@ -181,9 +229,11 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
 
     plan = text_or_none(record.get("remediation_plan"))
     remediation: SignalRemediation | None = None
-    if plan:
-        agent_guidance = f"{plan}\n\n{VERIFICATION_RULE.format(opportunity_id=opportunity_id)}"
-        remediation = SignalRemediation(human=plan, agent=agent_guidance)
+    contract_block = _render_change_contract(contract) if contract else None
+    if plan or contract_block:
+        verification = VERIFICATION_RULE.format(opportunity_id=opportunity_id)
+        agent_guidance = "\n\n".join(part for part in (plan, contract_block, verification) if part)
+        remediation = SignalRemediation(human=plan or contract_block or "", agent=agent_guidance)
 
     return SignalEmitterOutput(
         source_product="cloud_ex_machina",

@@ -2676,7 +2676,7 @@ class GitHubIntegrationBase:
     query($owner: String!, $repo: String!, $number: Int!) {
       repository(owner: $owner, name: $repo) {
         pullRequest(number: $number) {
-          url state isDraft mergeable headRefOid headRefName reviewDecision
+          url state isDraft mergeable headRefOid headRefName reviewDecision body
           author { login }
           reviewThreads(first: 100) {
             pageInfo { hasNextPage }
@@ -2828,6 +2828,7 @@ class GitHubIntegrationBase:
             is False,
             "head_ref": pr.get("headRefName"),
             "author_login": author_login,
+            "body": pr.get("body") or "",
             "failing_checks": failing_checks,
             "unresolved_threads": unresolved_threads,
             "comments": feedback,
