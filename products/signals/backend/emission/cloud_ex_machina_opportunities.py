@@ -10,12 +10,12 @@ selection can default to it (`source_repository.py`). The remediation plan of th
 `remediation`, which research reads as authoritative guidance. The change contract of the opportunity
 (its Scope members, the unchanged siblings and the expected IaC plan) follows the plan in the agent guidance,
 so the agent that edits the code changes only the members. The agent guidance ends with a rule for
-the follow-up check: the `cxm-assessment-verdict` scout reads the daily assessments that follow the merge
-of the fix and says whether the fix held. An open pull request on the vendor side is named in the
+the follow-up check: the `cxm-assessment-verdict` scout reads the settled verdict of the export, else its provisional
+reading, after the merge of the fix and says whether the fix held. An open pull request on the vendor side is named in the
 description, so research sees that a fix is in flight.
 
-`updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
-of the idempotency key, and a changed opportunity returns to its report.
+`updated_at` also moves when a new final assessment day lands, so the version part of the idempotency key is a
+hash of the emitted content: a changed opportunity returns to its report, and a new assessment day alone does not.
 """
 
 import json
@@ -31,7 +31,7 @@ from products.signals.backend.contracts import (
     SignalRemediation,
 )
 from products.signals.backend.emission._common import parse_json_list
-from products.signals.backend.emission._scanner import extra_from, text_or_none
+from products.signals.backend.emission._scanner import extra_from, hashed_source_id, text_or_none
 from products.signals.backend.emission.fetchers.data_warehouse import data_warehouse_record_fetcher
 from products.signals.backend.emission.registry import SignalEmitterOutput, SignalSourceTableConfig
 
@@ -87,32 +87,29 @@ CLOUD_EX_MACHINA_FIELDS = (
 )
 
 
-# The one statement of how the assessments settle the check. The research guidance and the scout skill both
-# embed it. `get_data_warehouse_table_name` serves the `cloudexmachina_opportunity_assessments` table under
-# this HogQL key. `window_start` is the `monitoring_started_at` of the report: the latest `merged_at` of its
-# merged implementation pull requests, or the start of Monitoring for a manual entry (`build_monitoring_run_note`).
+# The one statement of how the verdict closes the check; the research guidance and the scout skill both embed it.
 ASSESSMENT_VERDICT_RULE = (
-    "Read the rows of the warehouse table `cloudexmachina.opportunity_assessments` "
-    "(`cloudexmachina.<prefix>.opportunity_assessments` when the source has a prefix) for the `opportunity_id` "
-    "of the check. Keep only the rows whose `assessment_date` is after the UTC day of `window_start` and not after "
-    "the UTC day of `window_end`. `window_start` is the merge time of the report's fix pull request in the Monitoring "
-    "brief: an earlier row cannot show the effect of the fix, and a later row is outside the Monitoring window. "
-    "Take the kept row with the latest `assessment_date`. "
-    "`verdict` = `saving_supported` means the fix held (passed). `cost_rose` means it did not hold (failed). "
-    "`not_yet` or `cannot_tell` means not yet known (inconclusive). "
-    "No kept row, or no `window_start` in the brief, also means inconclusive."
+    "Read the row of the warehouse table `cloudexmachina.opportunities` "
+    "(`cloudexmachina.<prefix>.opportunities` when the source has a prefix) whose `id` is the `opportunity_id` "
+    "of the check. The fix day is the UTC day of `window_start`; it still carries the cost before the fix. "
+    "1. Settled: `final_assessment_started_on` after the fix day and `final_assessment_verdict` other than `undecided` or `unbookable`: "
+    "`saving_supported` means the fix held (passed); `cost_rose` or `no_saving` means it did not hold (failed). "
+    "2. Else provisional: `assessment_reading_started_on` after the fix day and `assessment_read_days` of 7 or more: "
+    "`assessment_reading_verdict` `saving_supported` means passed; `cost_rose` or `no_saving` means failed; `undecided` or `unbookable` means inconclusive. "
+    "Say \"provisional\" in the explanation and name `assessment_confidence` and `is_assessment_final`. "
+    "3. Else inconclusive: `undecided`, `unbookable`, too few read days, no row, or no `window_start` in the brief."
 )
 
 VERIFICATION_RULE = (
     "Verification: after the fix ships, schedule one `agent` check with `skill_name` = "
-    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more, because the assessments are daily. "
+    f"`{ASSESSMENT_VERDICT_SCOUT}` and `soak_hours` of {ASSESSMENT_VERDICT_MIN_SOAK_HOURS} or more, because the provisional reading needs the fix day, 7 read days and the measured read lag. "
     "Its instructions name `opportunity_id` = '{opportunity_id}' and state "
     "this rule: " + ASSESSMENT_VERDICT_RULE.replace("{", "{{").replace("}", "}}")
 )
 
 ASSESSMENT_VERDICT_SKILL_DESCRIPTION = (
-    "Answers a Monitoring check on a Cloud Ex Machina opportunity: reads the daily assessments that follow the "
-    "merge of the fix and submits passed, failed or inconclusive."
+    "Answers a Monitoring check on a Cloud Ex Machina opportunity: reads the settled verdict, else the provisional "
+    "reading, of the opportunity export and submits passed, failed or inconclusive."
 )
 
 # `sd configure` creates the scout in project 1 from this text (`configure_project.py`).
@@ -124,7 +121,7 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
 ## Procedure
 
 1. Read the Monitoring brief. Take the `opportunity_id` from the check instructions or probe hints, and
-   take `window_start` and `window_end`.
+   take `window_start`.
 2. Apply this rule:
 
    {ASSESSMENT_VERDICT_RULE}
@@ -132,14 +129,13 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
 3. Query with `execute-sql`. Example, with the values of the brief:
 
    ```sql
-   SELECT assessment_date, verdict, cannot_tell_reason, measured_saving_amount, cost_currency_code,
-          assessment_confidence, is_assessment_final
-   FROM cloudexmachina.opportunity_assessments
-   WHERE opportunity_id = '<opportunity_id>'
-     AND toDate(assessment_date) > toDate(toTimeZone(parseDateTimeBestEffort('<window_start>'), 'UTC'))
-     AND toDate(assessment_date) <= toDate(toTimeZone(parseDateTimeBestEffort('<window_end>'), 'UTC'))
-   ORDER BY assessment_date DESC
-   LIMIT 30
+   SELECT final_assessment_verdict, final_assessment_started_on, final_assessment_ended_on, final_assessment_savings_monthly, assessment_reading_verdict,
+          assessment_reading_started_on, assessment_read_days, assessment_confidence, is_assessment_final,
+          assessment_reading_savings_monthly, resolved_at
+   FROM cloudexmachina.opportunities
+   WHERE id = '<opportunity_id>'
+     AND deleted_at IS NULL
+   LIMIT 1
    ```
 
 4. Submit the result with `scout-monitoring-result-submit`:
@@ -147,9 +143,9 @@ You run only when PostHog dispatches a check. A scheduled run has no check: fini
    - failed: `evidence_status` = `sufficient`, `expectation_matches` = false.
    - inconclusive: `evidence_status` = `insufficient`, `expectation_matches` = null.
    - The table is missing or the query fails: `evidence_status` = `errored`, `expectation_matches` = null.
-   - `evidence_refs`: one entry per row you used, as `opportunity_assessments:<opportunity_id>:<assessment_date>:<verdict>`.
-   - `evidence_reason`: never blank. Name the kept row and its verdict, or why no row was kept.
-   - `explanation`: the verdict of the latest kept row, its date, the merge day, and the number of kept rows.
+   - `evidence_refs`: one entry, as `opportunities:<opportunity_id>:<final_assessment_started_on or assessment_reading_started_on>:<verdict used>`.
+   - `evidence_reason`: never blank. Name the verdict and the first day you read, or say that no row exists.
+   - `explanation`: the verdict, its window or read days, the merge day, and for a provisional verdict the word "provisional" with `assessment_confidence` and `is_assessment_final`.
 
 Do not emit a report or a signal. Do not change the report.
 """
@@ -243,7 +239,12 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
         weight=1.0,
         extra=extra,
         remediation=remediation,
-        idempotency_key=f"{opportunity_id}:{extra['updated_at']}",
+        idempotency_key=hashed_source_id(
+            str(opportunity_id),
+            description,
+            json.dumps({key: value for key, value in extra.items() if key != "updated_at"}, sort_keys=True),
+            remediation.agent if remediation else None,
+        ),
     )
 
 
