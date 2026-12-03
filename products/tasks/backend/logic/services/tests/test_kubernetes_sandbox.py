@@ -11,7 +11,7 @@ from django.test import override_settings
 from kubernetes.client.rest import ApiException
 from parameterized import parameterized
 
-from products.tasks.backend.exceptions import SandboxProvisionError, SandboxTimeoutError
+from products.tasks.backend.exceptions import SandboxNotFoundError, SandboxProvisionError, SandboxTimeoutError
 from products.tasks.backend.logic.services.kubernetes_sandbox import (
     SANDBOX_NETWORK_LABEL,
     KubernetesSandbox,
@@ -137,7 +137,7 @@ class TestCreate:
     @parameterized.expand(
         [
             ("fixed size", False, {"cpu": "4", "memory": "16384Mi"}),
-            ("burstable", True, {"cpu": "0.5", "memory": "1024Mi"}),
+            ("burstable", True, {"cpu": "4", "memory": "16384Mi"}),
         ]
     )
     @override_settings(SANDBOX_K8S_IMAGE=IMAGE, SANDBOX_K8S_RUNTIME_CLASS="gvisor", SANDBOX_K8S_EPHEMERAL_STORAGE="")
@@ -192,6 +192,28 @@ class TestCreate:
         name = api.create_namespaced_pod.call_args.args[1].metadata.name
         assert api.delete_namespaced_pod.call_args.args[:2] == (name, "posthog-sandboxes")
 
+    @override_settings(SANDBOX_K8S_IMAGE=IMAGE)
+    def test_create_deletes_leftover_finished_pods_first_and_survives_a_failed_cleanup(self):
+        events: list[str] = []
+        api = MagicMock()
+        api.list_namespaced_pod.side_effect = lambda *_a, field_selector, **_k: SimpleNamespace(
+            items=[SimpleNamespace(metadata=SimpleNamespace(name=f"old-{field_selector.split('=')[1].lower()}"))]
+        )
+        api.delete_namespaced_pod.side_effect = lambda name, *_a, **_k: events.append(f"delete {name}")
+        api.create_namespaced_pod.side_effect = lambda *_a, **_k: events.append("create")
+        api.read_namespaced_pod.return_value = _pod()
+        with patch(f"{MODULE}._core_api", return_value=api):
+            KubernetesSandbox.create(SandboxConfig(name="run"))
+        assert events == ["delete old-failed", "delete old-succeeded", "create"]
+        selectors = [call.kwargs["label_selector"] for call in api.list_namespaced_pod.call_args_list]
+        assert selectors == ["posthog.com/tasks-sandbox=true"] * 2
+
+        api.list_namespaced_pod.side_effect = ApiException(status=403, reason="Forbidden")
+        api.create_namespaced_pod.reset_mock()
+        with patch(f"{MODULE}._core_api", return_value=api):
+            KubernetesSandbox.create(SandboxConfig(name="run"))
+        api.create_namespaced_pod.assert_called_once()
+
 
 class TestExec:
     def _run(self, fake: FakeExec, call: Any) -> Any:
@@ -236,6 +258,14 @@ class TestStatusAndLookup:
         api.read_namespaced_pod.side_effect = ApiException(status=404, reason="Not Found")
         with patch(f"{MODULE}._core_api", return_value=api):
             assert _running_sandbox().get_status() == SandboxStatus.SHUTDOWN
+
+    @parameterized.expand([("not found", 404, SandboxNotFoundError), ("server error", 500, ApiException)])
+    def test_get_by_id_maps_only_a_missing_pod_to_not_found(self, _name: str, status: int, expected: type[Exception]):
+        api = MagicMock()
+        api.read_namespaced_pod.side_effect = ApiException(status=status, reason="boom")
+        with patch(f"{MODULE}._core_api", return_value=api), pytest.raises(expected) as raised:
+            KubernetesSandbox.get_by_id("pod-1")
+        assert type(raised.value) is expected
 
     @parameterized.expand(
         [

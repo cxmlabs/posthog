@@ -131,14 +131,10 @@ def _pod_name(config_name: str) -> str:
 
 
 def _resources(config: SandboxConfig) -> k8s.V1ResourceRequirements:
+    # Requests equal limits, also for burstable runs: Autopilot sets the limit to the request
+    # when bursting is off, so a lower request would shrink the sandbox below config.
     limits = {"cpu": f"{config.cpu_cores:g}", "memory": f"{int(config.memory_gb * 1024)}Mi"}
-    if config.burstable_resources:
-        requests = {
-            "cpu": f"{config.effective_cpu_request_cores:g}",
-            "memory": f"{config.effective_memory_request_mb}Mi",
-        }
-    else:
-        requests = dict(limits)
+    requests = dict(limits)
     if settings.SANDBOX_K8S_EPHEMERAL_STORAGE:
         limits["ephemeral-storage"] = settings.SANDBOX_K8S_EPHEMERAL_STORAGE
         requests["ephemeral-storage"] = settings.SANDBOX_K8S_EPHEMERAL_STORAGE
@@ -329,6 +325,7 @@ class KubernetesSandbox(AgentServerLaunchMixin):
         name = _pod_name(config.name)
         try:
             api = _core_api()
+            KubernetesSandbox._delete_finished_pods(api)
             api.create_namespaced_pod(settings.SANDBOX_K8S_NAMESPACE, build_pod(config, name=name, image=image))
         except Exception as e:
             # An ApiException body can quote the Pod spec, which carries the run's credentials.
@@ -369,6 +366,22 @@ class KubernetesSandbox(AgentServerLaunchMixin):
         )
 
     @staticmethod
+    def _delete_finished_pods(api: k8s.CoreV1Api) -> None:
+        # A worker that timed out or crashed leaves its Failed or Succeeded Pod behind, with the
+        # run credentials in its env. The sandbox Role has no deletecollection, so delete by name.
+        for phase in ("Failed", "Succeeded"):
+            try:
+                pods = api.list_namespaced_pod(
+                    settings.SANDBOX_K8S_NAMESPACE,
+                    label_selector=f"{SANDBOX_POD_LABEL}=true",
+                    field_selector=f"status.phase={phase}",
+                )
+                for pod in pods.items:
+                    KubernetesSandbox._delete_pod(api, pod.metadata.name)
+            except Exception:
+                logger.exception(f"Failed to clean up {phase} sandbox Pods")
+
+    @staticmethod
     def _delete_pod(api: k8s.CoreV1Api, name: str) -> None:
         try:
             api.delete_namespaced_pod(name, settings.SANDBOX_K8S_NAMESPACE, grace_period_seconds=0)
@@ -381,6 +394,8 @@ class KubernetesSandbox(AgentServerLaunchMixin):
         try:
             pod = _core_api().read_namespaced_pod(sandbox_id, settings.SANDBOX_K8S_NAMESPACE)
         except ApiException as e:
+            if e.status != 404:
+                raise
             raise SandboxNotFoundError(
                 f"Sandbox {sandbox_id} not found", {"sandbox_id": sandbox_id, "error": str(e.reason)}, cause=e
             )
