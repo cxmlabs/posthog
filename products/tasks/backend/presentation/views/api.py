@@ -4413,6 +4413,7 @@ class TaskRunViewSet(TeamAndOrgViewSetMixin, viewsets.GenericViewSet):
         - https://*.modal.run (Modal sandboxes)
         - https://*.modal.host (Modal connect token sandboxes)
         - the exact https origin of settings.HOGLAND_API_URL (hogland box proxy)
+        - the Pod IP of a Kubernetes sandbox Pod, confirmed with the API server
         """
         from urllib.parse import urlparse
 
@@ -4436,7 +4437,7 @@ class TaskRunViewSet(TeamAndOrgViewSetMixin, viewsets.GenericViewSet):
         # for both decisions means a URL this allowlist admits as hogland is always a
         # URL the bearer may travel to, and vice versa — the previous inline check
         # compared the hostname only, so it was slightly wider than the bearer gate.
-        return tasks_facade.is_hogland_sandbox_url(url)
+        return tasks_facade.is_hogland_sandbox_url(url) or tasks_facade.is_kubernetes_sandbox_url(url)
 
     @staticmethod
     def _proxy_command_to_agent_server(
@@ -4479,6 +4480,10 @@ class TaskRunViewSet(TeamAndOrgViewSetMixin, viewsets.GenericViewSet):
             request_kwargs["allow_redirects"] = False
             with internal_requests_session() as session:
                 return session.post(command_url, **request_kwargs)
+
+        if tasks_facade.is_kubernetes_sandbox_url(sandbox_url):
+            # A Pod's agent server must not steer the web pod's POST to another address.
+            request_kwargs["allow_redirects"] = False
 
         return http_requests.post(command_url, **request_kwargs)
 

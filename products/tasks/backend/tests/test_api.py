@@ -18128,6 +18128,31 @@ class TestTaskRunCommandAPI(BaseTaskAPITest):
             "https://hogland.prod-us.posthog.dev/v1/hogboxes/box-1/proxy/8080/command",
         )
 
+    @parameterized.expand([("accepted", True, status.HTTP_200_OK), ("refused", False, status.HTTP_400_BAD_REQUEST)])
+    @override_settings(SANDBOX_JWT_PRIVATE_KEY=TEST_RSA_PRIVATE_KEY)
+    @patch("products.tasks.backend.presentation.views.api.http_requests.post")
+    def test_command_to_kubernetes_sandbox_pod_url_follows_the_cluster_check(
+        self, _name, pod_accepted, expected_status, mock_post
+    ):
+        reset_sandbox_jwt_key_cache()
+        self._mock_agent_response(mock_post, {"jsonrpc": "2.0", "result": {}})
+        task = self.create_task()
+        run = self._create_run_with_sandbox(task, sandbox_url="http://10.8.0.12:8080")
+
+        with patch(
+            "products.tasks.backend.logic.services.agent_command.is_kubernetes_sandbox_url",
+            return_value=pod_accepted,
+        ):
+            response = self.client.post(self._command_url(task, run), self._make_cancel(), format="json")
+
+        self.assertEqual(response.status_code, expected_status)
+        if pod_accepted:
+            self.assertEqual(mock_post.call_args[0][0], "http://10.8.0.12:8080/command")
+            self.assertIs(mock_post.call_args.kwargs["allow_redirects"], False)
+        else:
+            self.assertIn("Invalid sandbox URL", response.json()["error"])
+            mock_post.assert_not_called()
+
     def test_command_blocks_hogland_sandbox_url_when_unconfigured(self):
         # Regression: on a pod without HOGLAND_API_URL, a hogland box-proxy URL matches
         # no allowlist entry, so the command must be refused instead of proxied. This is
