@@ -51,6 +51,7 @@ from products.signals.backend.auto_start import (
     _resolve_autostart_assignee,
     _resolve_autostart_fallback_user,
     _resolve_triggering_user,
+    _source_remediation_section,
     load_report_steering,
     maybe_autostart_from_report_artefacts,
     maybe_autostart_implementation_task,
@@ -92,6 +93,7 @@ from products.signals.backend.test.test_billing import _seed_canonical_scout_ski
 from products.signals.backend.trial.funding import TrialFunding
 from products.skills.backend.models.skills import LLMSkill
 from products.tasks.backend.facade import api as tasks_facade
+from products.tasks.backend.facade.agent_instructions import CHANGE_CONTRACT_MARKER
 from products.tasks.backend.facade.profiles import SourceKind, TaskSource
 
 SCOUT_SKILL = "signals-scout-error-tracking"
@@ -1159,6 +1161,26 @@ def test_autostart_description_lists_source_issues_only_when_references_exist(so
         assert "Source issues" not in description
         assert "addressing" not in description
         assert "inbox/reports/0198c0de-0000-7000-8000-000000000001?link_source=task).' -" in description
+
+
+@pytest.mark.parametrize("change_contract", [{"members": []}, None])
+def test_autostart_description_carries_source_remediation_verbatim(change_contract):
+    signals = [
+        {"remediation": {"agent": "Move the services.\n\nChange contract:\n- Change only these members:"}, "extra": {}},
+        {"remediation": None, "extra": {"change_contract": change_contract}},
+    ]
+    description = _build_autostart_task_description(
+        report_id="0198c0de-0000-7000-8000-000000000001",
+        team_id=1,
+        summary="Move the services to spot capacity.",
+        repository="acme/infra",
+        priority=None,
+        source_remediation=_source_remediation_section(signals),
+    )
+
+    assert "Move the services.\n\nChange contract:\n- Change only these members:" in description
+    assert (CHANGE_CONTRACT_MARKER in description) is (change_contract is not None)
+    assert ("## Change contract plan check" in description) is (change_contract is not None)
 
 
 def test_autostart_description_opens_the_pr_before_the_simplify_pass():

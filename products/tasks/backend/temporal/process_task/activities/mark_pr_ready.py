@@ -54,7 +54,9 @@ def mark_pr_ready(input: MarkPrReadyInput) -> bool:
                 else get_user_github_integration(str(context.github_user_integration_id))
             )
             raw = github.get_pull_request_babysit_snapshot(input.snapshot.pr_url)
-            current = PRSnapshot.from_raw(raw, input.snapshot.pr_url)
+            current = PRSnapshot.from_raw(
+                raw, input.snapshot.pr_url, change_contract_required=context.change_contract_required
+            )
             expected_branch = run.branch or context.branch or input.snapshot.head_ref
             if (
                 not raw.get("success")
