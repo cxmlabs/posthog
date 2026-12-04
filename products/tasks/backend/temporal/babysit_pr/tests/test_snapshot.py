@@ -88,7 +88,7 @@ class TestBabysitJournal(SimpleTestCase):
         ]
     )
     def test_missing_plan_match_wakes_once_per_head(self, _name, journal, ci_status, expected):
-        snapshot = make_snapshot(change_contract_required=True, ci_status=ci_status)
+        snapshot = make_snapshot(cost_change_plan_required=True, ci_status=ci_status)
         assert journal.attention(snapshot).plan_match_missing is expected
 
     def test_snapshot_with_nothing_open_needs_no_attention(self):
@@ -167,13 +167,13 @@ class TestPRSnapshotFromRaw(SimpleTestCase):
 
     @parameterized.expand(
         [
-            ("no_contract", False, "", True),
-            ("contract_without_match", True, "Fixes the services.", False),
-            ("contract_matched_on_head", True, f"<!-- change-contract-plan-match: {'a' * 40} -->", True),
-            ("contract_matched_on_older_head", True, f"<!-- change-contract-plan-match: {'b' * 40} -->", False),
+            ("no_plan_check", False, "", True),
+            ("plan_check_without_match", True, "Fixes the services.", False),
+            ("plan_matched_on_head", True, f"<!-- cost-change-plan-match: {'a' * 40} -->", True),
+            ("plan_matched_on_older_head", True, f"<!-- cost-change-plan-match: {'b' * 40} -->", False),
         ]
     )
-    def test_change_contract_keeps_the_pr_draft_until_the_head_plan_matches(self, _name, required, body, ready):
+    def test_cost_change_plan_keeps_the_pr_draft_until_the_head_plan_matches(self, _name, required, body, ready):
         raw = {
             "state": "draft",
             "head_sha": "a" * 40,
@@ -182,4 +182,4 @@ class TestPRSnapshotFromRaw(SimpleTestCase):
             "review_threads_complete": True,
             "body": body,
         }
-        assert PRSnapshot.from_raw(raw, "pr-url", change_contract_required=required).can_mark_ready is ready
+        assert PRSnapshot.from_raw(raw, "pr-url", cost_change_plan_required=required).can_mark_ready is ready

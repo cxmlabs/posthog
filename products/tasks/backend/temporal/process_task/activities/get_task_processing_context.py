@@ -86,7 +86,7 @@ from products.tasks.backend.logic.services.sandbox_config import (
 from products.tasks.backend.logic.services.store_skills import disabled_store_skills_state, resolve_store_skills_state
 from products.tasks.backend.logic.stream.redis_stream import get_task_run_stream_generation
 from products.tasks.backend.models import SandboxCustomImage, SandboxEnvironment, Task, TaskRun
-from products.tasks.backend.prompts import CHANGE_CONTRACT_MARKER
+from products.tasks.backend.prompts import COST_CHANGE_PLAN_CHECK_MARKER
 from products.tasks.backend.redis import run_uses_dedicated_stream
 from products.tasks.backend.temporal.constants import resolve_inactivity_timeout, resolve_max_run_duration
 from products.tasks.backend.temporal.metrics import StepTimer, sandbox_runtime_label
@@ -154,7 +154,7 @@ class TaskProcessingContext:
     network_policy_fingerprint: str | None = None
     json_schema: dict | None = None
     ci_prompt: str | None = None
-    change_contract_required: bool = False
+    cost_change_plan_required: bool = False
     # Captured at workflow start so snapshot creation is deterministic across
     # activity retries.
     use_modal_resume_snapshots: bool = True
@@ -1533,7 +1533,7 @@ def get_task_processing_context(input: GetTaskProcessingContextInput) -> TaskPro
         ),
         json_schema=task.json_schema,
         ci_prompt=task.ci_prompt,
-        change_contract_required=CHANGE_CONTRACT_MARKER in (task.description or ""),
+        cost_change_plan_required=COST_CHANGE_PLAN_CHECK_MARKER in (task.description or ""),
         # Hogland has no resume-snapshot support yet; every run cold-boots there.
         use_modal_resume_snapshots=sandbox_backend != "hogland",
         sandbox_event_ingest_enabled=sandbox_event_ingest_enabled,

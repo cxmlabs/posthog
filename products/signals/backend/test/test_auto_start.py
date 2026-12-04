@@ -93,7 +93,7 @@ from products.signals.backend.test.test_billing import _seed_canonical_scout_ski
 from products.signals.backend.trial.funding import TrialFunding
 from products.skills.backend.models.skills import LLMSkill
 from products.tasks.backend.facade import api as tasks_facade
-from products.tasks.backend.facade.agent_instructions import CHANGE_CONTRACT_MARKER
+from products.tasks.backend.facade.agent_instructions import COST_CHANGE_PLAN_CHECK_MARKER
 from products.tasks.backend.facade.profiles import SourceKind, TaskSource
 
 SCOUT_SKILL = "signals-scout-error-tracking"
@@ -1163,12 +1163,16 @@ def test_autostart_description_lists_source_issues_only_when_references_exist(so
         assert "inbox/reports/0198c0de-0000-7000-8000-000000000001?link_source=task).' -" in description
 
 
-@pytest.mark.parametrize("change_contract", [{"members": []}, None])
-def test_autostart_description_carries_source_remediation_verbatim(change_contract):
-    signals = [
-        {"remediation": {"agent": "Move the services.\n\nChange contract:\n- Change only these members:"}, "extra": {}},
-        {"remediation": None, "extra": {"change_contract": change_contract}},
-    ]
+@pytest.mark.parametrize(
+    "source_product,remediation,has_plan_check",
+    [
+        ("cloud_ex_machina", {"agent": "Move the services to spot capacity."}, True),
+        ("cloud_ex_machina", None, True),
+        ("github", {"agent": "Move the services to spot capacity."}, False),
+    ],
+)
+def test_autostart_description_carries_source_remediation_verbatim(source_product, remediation, has_plan_check):
+    signals = [{"source_product": source_product, "remediation": remediation}]
     description = _build_autostart_task_description(
         report_id="0198c0de-0000-7000-8000-000000000001",
         team_id=1,
@@ -1178,9 +1182,9 @@ def test_autostart_description_carries_source_remediation_verbatim(change_contra
         source_remediation=_source_remediation_section(signals),
     )
 
-    assert "Move the services.\n\nChange contract:\n- Change only these members:" in description
-    assert (CHANGE_CONTRACT_MARKER in description) is (change_contract is not None)
-    assert ("## Change contract plan check" in description) is (change_contract is not None)
+    assert ("## Source remediation guidance" in description) is (remediation is not None)
+    assert (COST_CHANGE_PLAN_CHECK_MARKER in description) is has_plan_check
+    assert ("## Cost change plan check" in description) is has_plan_check
 
 
 def test_autostart_description_opens_the_pr_before_the_simplify_pass():

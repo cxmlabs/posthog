@@ -10,7 +10,7 @@ from products.tasks.backend.prompts import PLAN_MATCH_MARKER_RE
 BODY_EXCERPT_MAX_CHARS = 1500
 
 CONFLICT_KEY = "merge-conflict"
-PLAN_MATCH_KEY = "change-contract-plan-match"
+PLAN_MATCH_KEY = "cost-change-plan-match"
 
 # `@posthog <command>` lines belong to the pull request comment dispatcher (products/commands),
 # which also marks its replies. Neither is feedback for this loop, and acting on a command such as
@@ -72,12 +72,12 @@ class PRSnapshot:
     review_threads_complete: bool = False
     head_ref: str = ""
     merge_queue_push_would_eject: bool = False
-    change_contract_required: bool = False
+    cost_change_plan_required: bool = False
     plan_match_recorded: bool = False
 
     @property
     def plan_match_missing(self) -> bool:
-        return self.change_contract_required and not self.plan_match_recorded
+        return self.cost_change_plan_required and not self.plan_match_recorded
 
     @property
     def can_mark_ready(self) -> bool:
@@ -99,13 +99,13 @@ class PRSnapshot:
         return self.pr_state in ("merged", "closed")
 
     @classmethod
-    def from_raw(cls, raw: dict[str, Any], pr_url: str, change_contract_required: bool = False) -> "PRSnapshot":
+    def from_raw(cls, raw: dict[str, Any], pr_url: str, cost_change_plan_required: bool = False) -> "PRSnapshot":
         head_sha = raw.get("head_sha") or ""
         return cls(
             pr_url=raw.get("url") or pr_url,
             pr_state=raw.get("state") or "unknown",
             head_sha=head_sha,
-            change_contract_required=change_contract_required,
+            cost_change_plan_required=cost_change_plan_required,
             plan_match_recorded=bool(head_sha) and head_sha in PLAN_MATCH_MARKER_RE.findall(raw.get("body") or ""),
             has_conflict=bool(raw.get("has_conflict")),
             author_login=raw.get("author_login"),
