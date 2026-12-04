@@ -33,7 +33,7 @@ class TestBuildWakePrompt(SimpleTestCase):
         assert "Never enable auto-merge" in prompt
         assert "Never approve the PR" in prompt
 
-    @parameterized.expand([("contract", True), ("no_contract", False)])
+    @parameterized.expand([("plan_check", True), ("no_plan_check", False)])
     def test_plan_check_rides_only_a_task_with_a_cost_change_plan(self, _name, cost_change_plan):
         prompt = build_wake_prompt(
             "https://github.com/acme/widgets/pull/7", AttentionSet(), cost_change_plan=cost_change_plan

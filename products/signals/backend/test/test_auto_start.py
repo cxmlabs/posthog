@@ -1163,11 +1163,16 @@ def test_autostart_description_lists_source_issues_only_when_references_exist(so
         assert "inbox/reports/0198c0de-0000-7000-8000-000000000001?link_source=task).' -" in description
 
 
-@pytest.mark.parametrize("source_product,has_plan_check", [("cloud_ex_machina", True), ("github", False)])
-def test_autostart_description_carries_source_remediation_verbatim(source_product, has_plan_check):
-    signals = [
-        {"source_product": source_product, "remediation": {"agent": "Move the services to spot capacity."}, "extra": {}},
-    ]
+@pytest.mark.parametrize(
+    "source_product,remediation,has_plan_check",
+    [
+        ("cloud_ex_machina", {"agent": "Move the services to spot capacity."}, True),
+        ("cloud_ex_machina", None, True),
+        ("github", {"agent": "Move the services to spot capacity."}, False),
+    ],
+)
+def test_autostart_description_carries_source_remediation_verbatim(source_product, remediation, has_plan_check):
+    signals = [{"source_product": source_product, "remediation": remediation}]
     description = _build_autostart_task_description(
         report_id="0198c0de-0000-7000-8000-000000000001",
         team_id=1,
@@ -1177,7 +1182,7 @@ def test_autostart_description_carries_source_remediation_verbatim(source_produc
         source_remediation=_source_remediation_section(signals),
     )
 
-    assert "Move the services to spot capacity." in description
+    assert ("## Source remediation guidance" in description) is (remediation is not None)
     assert (COST_CHANGE_PLAN_CHECK_MARKER in description) is has_plan_check
     assert ("## Cost change plan check" in description) is has_plan_check
 

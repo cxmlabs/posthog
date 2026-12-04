@@ -39,7 +39,7 @@ from products.signals.backend.billing import (
     system_billing_exempt_reason,
 )
 from products.signals.backend.default_owner import resolve_signals_enabler
-from products.signals.backend.enums import ReportLinkKind
+from products.signals.backend.enums import ReportLinkKind, SignalSourceProduct
 from products.signals.backend.free_trial import capture_signal_report_free_trial_paused, self_driving_free_trial_enabled
 from products.signals.backend.github_optional import ResearchAccessPolicy
 from products.signals.backend.implementation_authorization import ImplementationAuthorization
@@ -381,15 +381,15 @@ def _source_remediation_section(signals: list[dict]) -> str:
     guidance = list(
         dict.fromkeys(agent for signal in signals if (agent := (signal.get("remediation") or {}).get("agent")))
     )
-    if not guidance:
-        return ""
-    section = (
-        "## Source remediation guidance\n"
-        "The source signals of this report carry this guidance. It is authoritative: follow it.\n\n"
-        + "\n\n---\n\n".join(guidance)
-        + "\n\n"
-    )
-    if any(signal.get("source_product") == "cloud_ex_machina" for signal in signals):
+    section = ""
+    if guidance:
+        section = (
+            "## Source remediation guidance\n"
+            "The source signals of this report carry this guidance. It is authoritative: follow it.\n\n"
+            + "\n\n---\n\n".join(guidance)
+            + "\n\n"
+        )
+    if any(signal.get("source_product") == SignalSourceProduct.CLOUD_EX_MACHINA for signal in signals):
         section += f"{COST_CHANGE_PLAN_CHECK_MARKER}\n{COST_CHANGE_PLAN_CHECK}\n\n"
     return section
 

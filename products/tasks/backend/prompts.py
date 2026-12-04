@@ -15,9 +15,9 @@ PLAN_MATCH_MARKER_RE = re.compile(r"<!-- cost-change-plan-match: ([0-9a-f]{40}) 
 
 COST_CHANGE_PLAN_CHECK = """\
 ## Cost change plan check
-This task changes cloud resources for a cost saving. The pull request stays in draft until you record that the IaC plan of its head commit matches the source remediation guidance.
+This task changes cloud resources for a cost saving. The pull request stays in draft until you record that the IaC plan of its head commit matches the source remediation guidance, or the resources the report names when it has no guidance.
 1. After your last push, wait for the IaC plan of the head commit, in every workspace the change touches. Read the latest plan comment or plan check output.
-2. The plan matches when it changes only the resources the guidance names, updates each of them in place, and destroys or replaces nothing unless the guidance says so.
+2. The plan matches when it changes only the resources the guidance or the report names, updates each of them in place, and destroys or replaces nothing unless the guidance says so.
 3. A change to a module that other workspaces share, made for the value of one workspace, is not a match. Set that value in the workspace that uses the module.
 4. A red plan, or a plan with empty output, is a problem. Report it in the PR description. It is never a match.
 5. When the plan matches, put this line in the PR description, with the full SHA of the head commit (`git rev-parse HEAD`): `<!-- cost-change-plan-match: <head sha> -->`. Replace an earlier line of this kind. A new push needs a new check.

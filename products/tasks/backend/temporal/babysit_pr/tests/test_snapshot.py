@@ -167,8 +167,8 @@ class TestPRSnapshotFromRaw(SimpleTestCase):
 
     @parameterized.expand(
         [
-            ("no_contract", False, "", True),
-            ("contract_without_match", True, "Fixes the services.", False),
+            ("no_plan_check", False, "", True),
+            ("plan_check_without_match", True, "Fixes the services.", False),
             ("plan_matched_on_head", True, f"<!-- cost-change-plan-match: {'a' * 40} -->", True),
             ("plan_matched_on_older_head", True, f"<!-- cost-change-plan-match: {'b' * 40} -->", False),
         ]

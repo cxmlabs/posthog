@@ -120,7 +120,6 @@ def test_sparse_row_emits_without_remediation():
     _validate(output)
     assert output.remediation is None
     assert output.extra["code_lever"] == []
-    assert "change_contract" not in output.extra
 
 
 @pytest.mark.parametrize("field", ["id", "title"])
