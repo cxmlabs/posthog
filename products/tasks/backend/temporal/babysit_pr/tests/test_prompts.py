@@ -34,9 +34,9 @@ class TestBuildWakePrompt(SimpleTestCase):
         assert "Never approve the PR" in prompt
 
     @parameterized.expand([("contract", True), ("no_contract", False)])
-    def test_plan_check_rides_only_a_task_with_a_change_contract(self, _name, change_contract):
+    def test_plan_check_rides_only_a_task_with_a_cost_change_plan(self, _name, cost_change_plan):
         prompt = build_wake_prompt(
-            "https://github.com/acme/widgets/pull/7", AttentionSet(), change_contract=change_contract
+            "https://github.com/acme/widgets/pull/7", AttentionSet(), cost_change_plan=cost_change_plan
         )
-        assert ("## Change contract plan check" in prompt) is change_contract
-        assert ("`<!-- change-contract-plan-match: <head sha> -->`" in prompt) is change_contract
+        assert ("## Cost change plan check" in prompt) is cost_change_plan
+        assert ("`<!-- cost-change-plan-match: <head sha> -->`" in prompt) is cost_change_plan

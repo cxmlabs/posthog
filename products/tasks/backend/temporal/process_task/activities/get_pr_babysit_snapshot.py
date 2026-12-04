@@ -70,6 +70,6 @@ def get_pr_babysit_snapshot(input: GetPrBabysitSnapshotInput) -> PRSnapshot | No
             increment_pr_babysit_snapshot("unavailable")
             return None
 
-        snapshot = PRSnapshot.from_raw(raw, pr_url, change_contract_required=ctx.change_contract_required)
+        snapshot = PRSnapshot.from_raw(raw, pr_url, cost_change_plan_required=ctx.cost_change_plan_required)
         increment_pr_babysit_snapshot("fetched", pr_state=snapshot.pr_state)
         return snapshot

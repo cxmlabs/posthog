@@ -55,7 +55,7 @@ def mark_pr_ready(input: MarkPrReadyInput) -> bool:
             )
             raw = github.get_pull_request_babysit_snapshot(input.snapshot.pr_url)
             current = PRSnapshot.from_raw(
-                raw, input.snapshot.pr_url, change_contract_required=context.change_contract_required
+                raw, input.snapshot.pr_url, cost_change_plan_required=context.cost_change_plan_required
             )
             expected_branch = run.branch or context.branch or input.snapshot.head_ref
             if (

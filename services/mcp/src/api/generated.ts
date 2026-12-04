@@ -30502,44 +30502,9 @@ export namespace Schemas {
       paths: string[];
     }
 
-    export interface CloudExMachinaContractAsset {
-      account_id: string;
-      region: string | null;
-      asset_type: string;
-      name: string;
-      parent_name: string | null;
-    }
-
-    export interface CloudExMachinaContractExclusion {
-      predicate: string;
-      reason: string | null;
-    }
-
-    export interface CloudExMachinaExpectedPlan {
-      member_action: string;
-      sibling_action: string;
-      destroy_count: number;
-      replace_count: number;
-    }
-
-    /**
-     * @nullable
-     */
-    export type CloudExMachinaChangeContractTargetPredicate = { [key: string]: unknown } | null;
-
-    export interface CloudExMachinaChangeContract {
-      members: CloudExMachinaContractAsset[];
-      unchanged_siblings: CloudExMachinaContractAsset[];
-      exclusions: CloudExMachinaContractExclusion[];
-      /** @nullable */
-      target_predicate: CloudExMachinaChangeContractTargetPredicate;
-      expected_plan: CloudExMachinaExpectedPlan;
-    }
-
     export interface CloudExMachinaScannerFindingSignalExtra {
       repository_url: string | null;
       code_lever: CloudExMachinaCodeLeverLocation[];
-      change_contract: CloudExMachinaChangeContract | null;
       html_url: string | null;
       pull_request_url: string | null;
       pull_request_state: string | null;

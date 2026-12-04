@@ -114,7 +114,7 @@ from products.signals.backend.typed_report_links import (
     outgoing_links,
 )
 from products.tasks.backend.facade import api as tasks_facade
-from products.tasks.backend.facade.agent_instructions import CHANGE_CONTRACT_MARKER, CHANGE_CONTRACT_PLAN_CHECK
+from products.tasks.backend.facade.agent_instructions import COST_CHANGE_PLAN_CHECK, COST_CHANGE_PLAN_CHECK_MARKER
 from products.tasks.backend.facade.profiles import SourceKind, TaskRunOptions, TaskSource
 from products.tasks.backend.facade.usage import task_run_usage_limited
 
@@ -389,8 +389,8 @@ def _source_remediation_section(signals: list[dict]) -> str:
         + "\n\n---\n\n".join(guidance)
         + "\n\n"
     )
-    if any((signal.get("extra") or {}).get("change_contract") for signal in signals):
-        section += f"{CHANGE_CONTRACT_MARKER}\n{CHANGE_CONTRACT_PLAN_CHECK}\n\n"
+    if any(signal.get("source_product") == "cloud_ex_machina" for signal in signals):
+        section += f"{COST_CHANGE_PLAN_CHECK_MARKER}\n{COST_CHANGE_PLAN_CHECK}\n\n"
     return section
 
 

@@ -8,19 +8,20 @@ Shell efficiency: optimize for the fewest shell round trips.
 - Read multiple files at once.
 - Never rerun a command solely to reproduce output you already have."""
 
-# Marks a task whose description carries a change contract. The pull request of such a task stays in draft
+# Marks a task whose description carries the cost change plan check. The pull request of such a task stays in draft
 # until the agent records a plan match for its head commit (`PRSnapshot.can_mark_ready`).
-CHANGE_CONTRACT_MARKER = "<!-- posthog-change-contract -->"
-PLAN_MATCH_MARKER_RE = re.compile(r"<!-- change-contract-plan-match: ([0-9a-f]{40}) -->")
+COST_CHANGE_PLAN_CHECK_MARKER = "<!-- posthog-cost-change-plan-check -->"
+PLAN_MATCH_MARKER_RE = re.compile(r"<!-- cost-change-plan-match: ([0-9a-f]{40}) -->")
 
-CHANGE_CONTRACT_PLAN_CHECK = """\
-## Change contract plan check
-This task carries a change contract. The pull request stays in draft until you record that the IaC plan of its head commit matches the contract.
-1. After your last push, wait for the IaC plan of the head commit. Read the latest plan comment or plan check output.
-2. Compare the plan with `expected_plan` of the contract: each member updated in place, no sibling changed, and the destroy and replace counts of the contract.
-3. A red plan, or a plan with empty output, is a problem. Report it in the PR description. It is never a match.
-4. When the plan matches, put this line in the PR description, with the full SHA of the head commit (`git rev-parse HEAD`): `<!-- change-contract-plan-match: <head sha> -->`. Replace an earlier line of this kind. A new push needs a new check.
-5. When the plan does not match, fix the change and push. If you cannot fix it, state the difference in the PR description and record no match."""
+COST_CHANGE_PLAN_CHECK = """\
+## Cost change plan check
+This task changes cloud resources for a cost saving. The pull request stays in draft until you record that the IaC plan of its head commit matches the source remediation guidance.
+1. After your last push, wait for the IaC plan of the head commit, in every workspace the change touches. Read the latest plan comment or plan check output.
+2. The plan matches when it changes only the resources the guidance names, updates each of them in place, and destroys or replaces nothing unless the guidance says so.
+3. A change to a module that other workspaces share, made for the value of one workspace, is not a match. Set that value in the workspace that uses the module.
+4. A red plan, or a plan with empty output, is a problem. Report it in the PR description. It is never a match.
+5. When the plan matches, put this line in the PR description, with the full SHA of the head commit (`git rev-parse HEAD`): `<!-- cost-change-plan-match: <head sha> -->`. Replace an earlier line of this kind. A new push needs a new check.
+6. When the plan does not match, fix the change and push. If you cannot fix it, state the difference in the PR description and record no match."""
 
 # Sentinel swapped for the run's server-generated head branch by build_wizard_pr_agent_prompt.
 # A .replace() sentinel (not str.format) because the prompt body is full of literal braces.
