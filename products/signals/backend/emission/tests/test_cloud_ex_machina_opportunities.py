@@ -80,7 +80,7 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.description == f"{OPPORTUNITY['title']}\n{OPPORTUNITY['description']}"
     assert output.extra["code_lever"] == [{"repository": "acme/infra", "paths": ["terraform/s3.tf", "jobs/export.py"]}]
     assert output.extra["cost_savings_annual"] == "12000.5"
-    assert output.remediation is not None and output.remediation.agent.startswith(OPPORTUNITY["remediation_plan"])
+    assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
     assert "`cloudexmachina_opportunity_assessments`" in output.remediation.agent
     assert "at least 96 hours after the merge" in output.remediation.agent
@@ -117,6 +117,7 @@ def test_empty_required_field_skips(field):
 
 async def test_pipeline_forwards_remediation_to_emit_signal():
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
+    assert output is not None
     emit = AsyncMock()
     with patch("products.signals.backend.emission.pipeline.emit_signal", emit):
         await _emit_signals(team=MagicMock(), organization=MagicMock(), outputs=[output], extra={})

@@ -5,6 +5,8 @@ from typing import Any, Optional
 from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
 from products.warehouse_sources.sources.cloud_ex_machina.settings import CLOUD_EX_MACHINA_ENDPOINTS, EPOCH, PAGE_SIZE
 from products.warehouse_sources.sources.sdk import (
+    Endpoint,
+    EndpointResource,
     JSONResponseCursorPaginator,
     RESTAPIConfig,
     ResumableSourceManager,
@@ -56,18 +58,20 @@ def cloud_ex_machina_source(
         raise ValueError(f"Unknown Cloud Ex Machina schema '{endpoint}'")
     path, primary_keys = CLOUD_EX_MACHINA_ENDPOINTS[endpoint]
 
-    incremental = (
-        {
-            "incremental": {
-                "cursor_path": "updated_at",
-                "start_param": "updated_after",
-                "initial_value": EPOCH,
-                "convert": _iso,
-            }
+    endpoint_config: Endpoint = {
+        "path": path,
+        "params": {"limit": PAGE_SIZE},
+        "data_selector": "results",
+        "data_selector_required": True,
+    }
+    if should_use_incremental_field:
+        endpoint_config["incremental"] = {
+            "cursor_path": "updated_at",
+            "start_param": "updated_after",
+            "initial_value": EPOCH,
+            "convert": _iso,
         }
-        if should_use_incremental_field
-        else {}
-    )
+    resource_config: EndpointResource = {"name": endpoint, "endpoint": endpoint_config}
     rest_config: RESTAPIConfig = {
         "client": {
             "base_url": api_url(config),
@@ -77,18 +81,7 @@ def cloud_ex_machina_source(
             "allow_redirects": False,
             "request_timeout": REQUEST_TIMEOUT_SECONDS,
         },
-        "resources": [
-            {
-                "name": endpoint,
-                "endpoint": {
-                    "path": path,
-                    "params": {"limit": PAGE_SIZE},
-                    "data_selector": "results",
-                    "data_selector_required": True,
-                    **incremental,
-                },
-            }
-        ],
+        "resources": [resource_config],
     }
     resume = resumable_source_manager.load_state() if resumable_source_manager.can_resume() else None
 
