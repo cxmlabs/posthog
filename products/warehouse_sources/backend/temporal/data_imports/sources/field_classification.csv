@@ -281,6 +281,7 @@ Clip,api_key secret_key,,,start_date,,clip
 Clockify,api_key,,,,,clockify
 Clockodo,api_user api_key,,,,,clockodo
 Close,api_key,,,,,close
+CloudExMachina,tenant organization_id api_key,,,,,cloud-ex-machina
 Cloudability,api_key region view_id,,,,,cloudability
 Cloudbeds,api_key property_id,,,,,cloudbeds
 Cloudflare,api_token,,,,,cloudflare
