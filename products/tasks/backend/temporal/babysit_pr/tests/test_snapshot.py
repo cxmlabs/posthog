@@ -4,7 +4,6 @@ from parameterized import parameterized
 
 from products.tasks.backend.temporal.babysit_pr.snapshot import (
     CONFLICT_KEY,
-    PLAN_MATCH_KEY,
     AttentionSet,
     BabysitJournal,
     CommentItem,
@@ -79,18 +78,6 @@ class TestBabysitJournal(SimpleTestCase):
     def test_conflict_dedup_is_head_scoped(self, _name, has_conflict, journal, expected):
         assert journal.attention(make_snapshot(has_conflict=has_conflict)).conflict is expected
 
-    @parameterized.expand(
-        [
-            ("missing_match_fires", BabysitJournal(), "passing", True),
-            ("pending_ci_waits_for_the_plan", BabysitJournal(), "pending", False),
-            ("same_head_is_silent", BabysitJournal(head_sha="head1", head_keys=[PLAN_MATCH_KEY]), "passing", False),
-            ("new_head_reactivates", BabysitJournal(head_sha="head0", head_keys=[PLAN_MATCH_KEY]), "passing", True),
-        ]
-    )
-    def test_missing_plan_match_wakes_once_per_head(self, _name, journal, ci_status, expected):
-        snapshot = make_snapshot(change_contract_required=True, ci_status=ci_status)
-        assert journal.attention(snapshot).plan_match_missing is expected
-
     def test_snapshot_with_nothing_open_needs_no_attention(self):
         assert BabysitJournal().attention(make_snapshot()).is_empty
 
@@ -164,22 +151,3 @@ class TestPRSnapshotFromRaw(SimpleTestCase):
         assert [comment.body_excerpt for comment in snapshot.comments] == (
             [] if expected_excerpt is None else [expected_excerpt]
         )
-
-    @parameterized.expand(
-        [
-            ("no_contract", False, "", True),
-            ("contract_without_match", True, "Fixes the services.", False),
-            ("contract_matched_on_head", True, f"<!-- change-contract-plan-match: {'a' * 40} -->", True),
-            ("contract_matched_on_older_head", True, f"<!-- change-contract-plan-match: {'b' * 40} -->", False),
-        ]
-    )
-    def test_change_contract_keeps_the_pr_draft_until_the_head_plan_matches(self, _name, required, body, ready):
-        raw = {
-            "state": "draft",
-            "head_sha": "a" * 40,
-            "ci_status": "passing",
-            "mergeable": True,
-            "review_threads_complete": True,
-            "body": body,
-        }
-        assert PRSnapshot.from_raw(raw, "pr-url", change_contract_required=required).can_mark_ready is ready

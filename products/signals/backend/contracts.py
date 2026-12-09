@@ -5,7 +5,7 @@
 
 import enum
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Literal, get_args
 
 import re2
 from pydantic import BaseModel, ConfigDict, Field
@@ -2619,39 +2619,9 @@ class CloudExMachinaCodeLeverLocation(ContractModel):
     paths: list[str]
 
 
-class CloudExMachinaContractAsset(ContractModel):
-    account_id: str
-    region: str | None
-    asset_type: str
-    name: str
-    parent_name: str | None
-
-
-class CloudExMachinaContractExclusion(ContractModel):
-    predicate: str
-    reason: str | None
-
-
-class CloudExMachinaExpectedPlan(ContractModel):
-    member_action: str
-    sibling_action: str
-    destroy_count: int
-    replace_count: int
-
-
-class CloudExMachinaChangeContract(ContractModel):
-    # The Scope members to change, and the Assets of the same type in their accounts and regions to leave unchanged.
-    members: list[CloudExMachinaContractAsset]
-    unchanged_siblings: list[CloudExMachinaContractAsset]
-    exclusions: list[CloudExMachinaContractExclusion]
-    target_predicate: dict[str, Any] | None
-    expected_plan: CloudExMachinaExpectedPlan
-
-
 class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
     repository_url: str | None
     code_lever: list[CloudExMachinaCodeLeverLocation]
-    change_contract: CloudExMachinaChangeContract | None
     html_url: str | None
     pull_request_url: str | None
     pull_request_state: str | None

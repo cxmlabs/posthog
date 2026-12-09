@@ -542,7 +542,6 @@ def fetch_signals_for_report_sync(
                 "weight": metadata.get("weight", 0.0),
                 "timestamp": timestamp,
                 "extra": metadata.get("extra", {}),
-                "remediation": metadata.get("remediation"),
                 "match_metadata": metadata.get("match_metadata"),
                 "total_spend": metadata.get("total_spend"),
                 "spend_accounting_failed_stages": metadata.get("spend_accounting_failed_stages", []),

@@ -90,48 +90,6 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.idempotency_key == f"{OPPORTUNITY['id']}:{OPPORTUNITY['updated_at']}"
 
 
-CHANGE_CONTRACT = {
-    "members": [
-        {
-            "account_id": "123456789012",
-            "region": "eu-west-1",
-            "asset_type": "service",
-            "name": "api-worker",
-            "parent_name": "nonprod-cluster",
-        }
-    ],
-    "unchanged_siblings": [
-        {
-            "account_id": "123456789012",
-            "region": "eu-west-1",
-            "asset_type": "service",
-            "name": "api-worker",
-            "parent_name": "prod-cluster",
-        }
-    ],
-    "exclusions": [{"predicate": "environment", "reason": "production stays on-demand"}],
-    "target_predicate": {"usage_type": "EUW1-SpotUsage-Fargate-vCPU-Hours:perCPU"},
-    "expected_plan": {
-        "member_action": "update_in_place",
-        "sibling_action": "none",
-        "destroy_count": 0,
-        "replace_count": 0,
-    },
-}
-
-
-def test_change_contract_rides_extra_and_sits_between_the_plan_and_the_verification_rule():
-    output = cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, "change_contract": json.dumps(CHANGE_CONTRACT)})
-    assert output is not None and output.remediation is not None
-    _validate(output)
-    assert output.extra["change_contract"] == CHANGE_CONTRACT
-    agent = output.remediation.agent
-    assert agent.index(OPPORTUNITY["remediation_plan"]) < agent.index("Change contract:") < agent.index("Verification:")
-    assert "service `api-worker` in `nonprod-cluster`, account `123456789012`, region `eu-west-1`" in agent
-    assert "service `api-worker` in `prod-cluster`" in agent.split("Keep these siblings unchanged")[1]
-    assert "0 to destroy and 0 to replace" in agent
-
-
 def test_check_rule_and_scout_skill_share_the_merge_anchored_verdict_rule():
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
     assert output is not None and output.remediation is not None
@@ -160,7 +118,6 @@ def test_sparse_row_emits_without_remediation():
     _validate(output)
     assert output.remediation is None
     assert output.extra["code_lever"] == []
-    assert output.extra["change_contract"] is None
 
 
 @pytest.mark.parametrize("field", ["id", "title"])
