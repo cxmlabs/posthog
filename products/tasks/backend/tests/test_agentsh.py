@@ -716,6 +716,22 @@ class TestModalSandboxAgentShWrapping(TestCase):
         self.assertIn("--allowedDomains", cmd)
         self.assertIn("example.com,api.example.com", cmd)
 
+    def test_backgrounded_agentsh_exec_detaches_all_three_streams(self):
+        from products.tasks.backend.logic.services.modal_sandbox import ModalSandbox
+
+        sandbox = ModalSandbox.__new__(ModalSandbox)
+        sandbox.id = "sb-test"
+        cmd = sandbox._build_agent_server_command(
+            repo_path="/tmp/workspace/repos/org/repo",
+            task_id="test-task",
+            run_id="test-run",
+            mode="background",
+            create_pr=True,
+            allowed_domains=["example.com"],
+        )
+        backgrounded = cmd[cmd.index("agentsh exec") : cmd.index("& echo $!")]
+        self.assertIn("</dev/null >/dev/null 2>&1", backgrounded)
+
     def test_command_hands_the_codex_run_token_over_an_inherited_fd(self):
         from products.tasks.backend.logic.services.modal_sandbox import ModalSandbox
 
