@@ -2604,6 +2604,45 @@ class GithubSecretScanningScannerFindingSignalInput(SignalInputBase):
     extra: GithubSecretScanningScannerFindingSignalExtra
 
 
+# ── Cloud cost ────────────────────────────────────────────────────────────────────
+
+
+# The scout that answers the Monitoring check of a Cloud Ex Machina report. Defined here so the check path stays off `emission/`.
+ASSESSMENT_VERDICT_SCOUT = "cxm-assessment-verdict"
+# The assessments are daily, so a shorter soak ends before a post-merge assessment exists.
+ASSESSMENT_VERDICT_MIN_SOAK_HOURS = 72
+
+
+class CloudExMachinaCodeLeverLocation(ContractModel):
+    # Lowercase `owner/repo`, the form repository selection compares.
+    repository: str
+    paths: list[str]
+
+
+class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
+    repository_url: str | None
+    code_lever: list[CloudExMachinaCodeLeverLocation]
+    html_url: str | None
+    pull_request_url: str | None
+    pull_request_state: str | None
+    remediation_locus: str | None
+    action_category: str | None
+    asset_type: str | None
+    region: str | None
+    cost_savings_annual: str | None
+    cost_savings_monthly: str | None
+    cost_current_monthly: str | None
+    cost_currency_code: str | None
+    effort_level: str | None
+    updated_at: str | None
+
+
+class CloudExMachinaScannerFindingSignalInput(SignalInputBase):
+    source_type: Literal[SignalSourceType.SCANNER_FINDING]
+    source_product: Literal[SignalSourceProduct.CLOUD_EX_MACHINA]
+    extra: CloudExMachinaScannerFindingSignalExtra
+
+
 # ── Monitoring alerts and error tracking ─────────────────────────────────────────
 
 
@@ -2843,6 +2882,7 @@ SignalInput = Annotated[
     | WoocommerceReviewSignalInput
     | YotpoReviewSignalInput
     | AwsSecurityHubScannerFindingSignalInput
+    | CloudExMachinaScannerFindingSignalInput
     | AwsGuarddutyScannerFindingSignalInput
     | AwsInspectorScannerFindingSignalInput
     | MicrosoftDefenderCloudAppsScannerFindingSignalInput
@@ -3006,6 +3046,7 @@ SIGNAL_INPUT_VARIANTS: tuple[type[SignalInputBase], ...] = (
     WoocommerceReviewSignalInput,
     YotpoReviewSignalInput,
     AwsSecurityHubScannerFindingSignalInput,
+    CloudExMachinaScannerFindingSignalInput,
     AwsGuarddutyScannerFindingSignalInput,
     AwsInspectorScannerFindingSignalInput,
     MicrosoftDefenderCloudAppsScannerFindingSignalInput,

@@ -3,12 +3,18 @@ from __future__ import annotations
 import enum
 import dataclasses
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from posthog.dataclasses import frozen
+
+from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
 from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
+
+from ..github_recovery import SIGNAL_BACKLOG_WINDOW
 
 
 class InternalSourceType(str, enum.Enum):
@@ -25,11 +31,13 @@ class SignalEmitterOutput:
     description: str
     weight: float
     extra: dict[str, Any]
+    remediation: SignalRemediation | None = None
     signal_id: str | None = None
     idempotency_key: str | None = None
     existing_source_only: bool = False
     source_match_signal_id: str | None = None
     source_match_report_id: str | None = None
+    observed_at: datetime | None = None
 
 
 # Type for signal emitter functions (None if the source has not enough meaningful data)
@@ -46,6 +54,16 @@ def redacted_record(record: dict[str, Any], unloggable_fields: tuple[str, ...]) 
     if not unloggable_fields:
         return record
     return {k: v for k, v in record.items() if k not in unloggable_fields}
+
+
+@frozen
+class PreviewRecordDisplay:
+    """HogQL expressions that identify a record to a person in the source filter preview."""
+
+    id: str
+    identifier: str
+    title: str
+    url: str
 
 
 class SignalSourceTableConfig(BaseModel):
@@ -71,6 +89,8 @@ class SignalSourceTableConfig(BaseModel):
     # HogQL matching only the records the emitter turns into signals. Must agree with the emitter's skip
     # rule. Only the filter preview reads it; emission relies on the emitter dropping those records.
     emittable_where: str | None = None
+    # A source has a filter preview only when every table that emits its signals sets this.
+    preview_record: PreviewRecordDisplay | None = None
     # Optional ORDER BY expression (HogQL) for the fetcher's query, so the `max_records` limit keeps the
     # most important records instead of an arbitrary subset
     order_by: str | None = None
@@ -82,7 +102,7 @@ class SignalSourceTableConfig(BaseModel):
     # Set to True when the source stores datetime values as strings (e.g. GitHub JSON fields)
     partition_field_is_datetime_string: bool = False
     # How far back to look for new records on the first sync
-    first_sync_lookback_days: int = 7
+    first_sync_lookback_days: int = SIGNAL_BACKLOG_WINDOW.days
     # LLM prompt to check if a record is actionable before emitting. If None, all records == actionable.
     actionability_prompt: str | None = None
     # `extra` keys the actionability gate needs alongside the description, for sources whose verdict
@@ -135,17 +155,21 @@ class SignalSourceTableConfig(BaseModel):
             return f"parseDateTimeBestEffort(toString({self.partition_field}))"
         return self.partition_field
 
+    @property
+    def initial_backlog_days(self) -> int:
+        return min(self.first_sync_lookback_days, SIGNAL_BACKLOG_WINDOW.days)
+
 
 # Registry mapping (source_type, schema_name) -> config
 _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: ExternalDataSourceType | InternalSourceType,
+    source_type: str,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    _SIGNAL_TABLE_CONFIGS[(source_type.value, schema_name)] = config
+    _SIGNAL_TABLE_CONFIGS[(source_type, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:
@@ -162,6 +186,14 @@ def get_signal_config(source_type: str, schema_name: str) -> SignalSourceTableCo
 
 def is_signal_emission_registered(source_type: str, schema_name: str) -> bool:
     return _registry_key(source_type, schema_name) in _SIGNAL_TABLE_CONFIGS
+
+
+def signal_configs_for(source_product: str, source_type: str) -> list[SignalSourceTableConfig]:
+    return [
+        config
+        for config in _SIGNAL_TABLE_CONFIGS.values()
+        if (config.source_product, config.source_type) == (source_product, source_type)
+    ]
 
 
 def warehouse_source_types_for(source_product: str, source_type: str) -> set[str]:
@@ -213,6 +245,11 @@ def _register_all_emitters() -> None:
     from products.signals.backend.emission.checkly_error_groups import CHECKLY_CONFIG
     from products.signals.backend.emission.checkmarx_scan_results import CHECKMARX_CONFIG
     from products.signals.backend.emission.clickup_tasks import CLICKUP_CONFIG
+    from products.signals.backend.emission.cloud_ex_machina_opportunities import (
+        CLOUD_EX_MACHINA_CONFIG,
+        SCHEMA_NAME as CLOUD_EX_MACHINA_SCHEMA,
+        SOURCE_KEY as CLOUD_EX_MACHINA_SOURCE_KEY,
+    )
     from products.signals.backend.emission.conversations_tickets import CONVERSATIONS_TICKETS_CONFIG
     from products.signals.backend.emission.cronitor_issues import CRONITOR_CONFIG
     from products.signals.backend.emission.cursor_bugbot_reviews import CURSOR_CONFIG
@@ -513,6 +550,8 @@ def _register_all_emitters() -> None:
     register_signal_source(
         ExternalDataSourceType.MICROSOFTDEFENDERCLOUDAPPS, "alerts", MICROSOFT_DEFENDER_CLOUD_APPS_CONFIG
     )
+    # Cloud cost (record kind: scanner_finding)
+    register_signal_source(CLOUD_EX_MACHINA_SOURCE_KEY, CLOUD_EX_MACHINA_SCHEMA, CLOUD_EX_MACHINA_CONFIG)
     # Tier-2 errors and code review (record kind: issue)
     register_signal_source(
         ExternalDataSourceType.GOOGLEPLAYCONSOLE, "error_issues", GOOGLE_PLAY_CONSOLE_ERROR_ISSUES_CONFIG

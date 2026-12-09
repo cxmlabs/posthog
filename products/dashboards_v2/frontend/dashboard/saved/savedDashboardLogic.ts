@@ -28,11 +28,16 @@ import type { DashboardAction } from '../core/dashboardContext'
 import type { UnavailableReason } from '../core/DashboardUnavailable'
 import type { Dashboard } from '../document/dashboardTypes'
 import { loadDashboard, saveDashboard } from '../document/sharedPanels'
-import { isDashboardDocument } from '../document/validateDashboard'
+import {
+    type LocatedProblem,
+    isDashboardDocument,
+    problemLocation,
+    validateDashboard,
+} from '../document/validateDashboard'
 import { describeChanges } from '../edits/dashboardChanges'
 import { type DashboardEdit, type View, applyEdit, settleDashboard } from '../edits/dashboardEdits'
 import { type DashboardHistory, recordEdit, redoEdit, startHistory, undoEdit } from '../edits/dashboardHistory'
-import { type Board, getBoard, updateBoard } from './boardApi'
+import { accessLevelOf, type Board, getBoard, updateBoard } from './boardApi'
 
 const SAVE_DELAY_MS = 1000
 
@@ -53,11 +58,22 @@ export type BoardConflict = {
     base: Dashboard
 }
 
+class InvalidBoardError extends Error {
+    constructor(readonly problems: LocatedProblem[]) {
+        super('The board is not a dashboard document')
+    }
+}
+
 // The boards API stores a document as the client sent it, so a board can lack the shape of a dashboard.
-async function getDashboardBoard(uid: string): Promise<Board> {
+async function getDashboardBoard(uid: string, panels: PanelType[]): Promise<Board> {
     const board = await getBoard(uid)
     if (!isDashboardDocument(board.spec)) {
-        throw new Error('The board is not a dashboard document')
+        throw new InvalidBoardError(
+            validateDashboard(board.spec, panels).map((problem) => ({
+                ...problem,
+                location: problemLocation(board.spec, problem.path),
+            }))
+        )
     }
     return board
 }
@@ -70,6 +86,9 @@ function dashboardOf(board: Board, sizeOf: SizeOf): Dashboard {
 }
 
 function unavailableReason(error: unknown): UnavailableReason {
+    if (error instanceof InvalidBoardError) {
+        return 'invalid'
+    }
     const status = error instanceof ApiError ? error.status : undefined
     if (status === 404) {
         return 'notFound'
@@ -91,6 +110,7 @@ export interface savedDashboardLogicValues {
     dashboard: Dashboard | null
     disabledReasonFor: (action: DashboardAction) => string | null
     history: DashboardHistory | null
+    invalidProblems: LocatedProblem[]
     saveState: SaveState | null
     saveStatus: 'failed' | 'idle' | 'saving'
     savedDashboard: Dashboard | null
@@ -253,7 +273,8 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
         board: [
             null as Board | null,
             {
-                loadBoard: async () => (props.uid ? await getDashboardBoard(props.uid) : null),
+                loadBoard: async () =>
+                    props.uid ? await getDashboardBoard(props.uid, props.panels ?? DEFAULT_PANELS) : null,
             },
         ],
     })),
@@ -289,6 +310,14 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
             {
                 loadBoard: () => null,
                 loadBoardFailure: (_, { errorObject }) => unavailableReason(errorObject),
+            },
+        ],
+        invalidProblems: [
+            [] as LocatedProblem[],
+            {
+                loadBoard: () => [],
+                loadBoardFailure: (_, { errorObject }) =>
+                    errorObject instanceof InvalidBoardError ? errorObject.problems : [],
             },
         ],
         saveStatus: [
@@ -357,8 +386,8 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
         ],
         disabledReasonFor: [
             (s) => [s.dashboard, s.board, s.conflict],
-            // Every edit needs Editor, as on v1 dashboards. When the dashboard has no `user_access_level`, this
-            // falls back to the project-wide dashboard level.
+            // Every edit needs Editor on this board, as on v1 dashboards. Without a level from the API, this falls
+            // back to the project-wide dashboard level.
             (
                 dashboard: Dashboard | null,
                 board: Board | null,
@@ -374,7 +403,7 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
                     return getAccessControlDisabledReason(
                         AccessControlResourceType.Dashboard,
                         AccessControlLevel.Editor,
-                        dashboard?.user_access_level,
+                        accessLevelOf(board?.user_access_level) ?? dashboard?.user_access_level,
                         false
                     )
                 },
@@ -431,6 +460,7 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
             const request = updateBoard(props.uid, saveDashboard(dashboard), board.version)
             cache.inFlightSave = { request, dashboard }
             try {
+                // oxlint-disable-next-line react-doctor/async-defer-await
                 const saved = await request
                 // After the scene closes, `beforeUnmount` sends what is left, and the logic has no values to read.
                 if (cache.left) {
@@ -446,7 +476,7 @@ export const savedDashboardLogic = kea<savedDashboardLogicType>([
                     return
                 }
                 try {
-                    const theirs = await getDashboardBoard(props.uid)
+                    const theirs = await getDashboardBoard(props.uid, props.panels ?? DEFAULT_PANELS)
                     actions.boardConflicted({ theirs, base: values.savedDashboard ?? dashboard })
                 } catch {
                     actions.saveFailed()

@@ -42,7 +42,7 @@ from products.warehouse_sources.backend.temporal.data_imports.sources.common.job
     CLASSIFICATION_AUDIT_PATH,
 )
 from products.warehouse_sources.backend.temporal.data_imports.sources.common.registry import SourceRegistry
-from products.warehouse_sources.backend.types import ExternalDataSourceType
+from products.warehouse_sources.backend.types import ExternalDataSourceType, SourceKey
 from products.workflows.backend.facade.testing import create_workflow_for_test
 
 # These tests check the stored credentials, so raw saves keep their inputs as they are.
@@ -100,7 +100,7 @@ def _row(pk: int) -> Integration:
 
 class TestWarehouseSourceCredentialsStore(BaseTest):
     def _source(
-        self, source_type: ExternalDataSourceType = ExternalDataSourceType.POSTGRES, team: Team | None = None
+        self, source_type: SourceKey = ExternalDataSourceType.POSTGRES, team: Team | None = None
     ) -> ExternalDataSource:
         return ExternalDataSource.objects.create(
             team=team or self.team,
@@ -601,6 +601,16 @@ class TestWarehouseSourceCredentialsStore(BaseTest):
             WarehouseSourceCredentialsStore.update(postgres, PG_FIELDS)
         assert WarehouseSourceCredentialsStore.get(stripe) == STRIPE_FIELDS
 
+    def test_update_of_a_plugin_source_keeps_its_row(self) -> None:
+        source = self._source("CloudExMachina")
+        fields = {"tenant": "acme", "organization_id": "acme-prod", "api_key": "fake-key"}
+        pk = self._create(source, fields)
+
+        reference = WarehouseSourceCredentialsStore.update(source, {**fields, "api_key": "fake-new-key"})
+
+        assert reference.legacy_id == pk
+        assert WarehouseSourceCredentialsStore.get(source) == {**fields, "api_key": "fake-new-key"}
+
     def test_soft_delete_keeps_the_row_and_looks_up_no_usages(self) -> None:
         source = self._source()
         self._create(source, PG_FIELDS)
@@ -868,7 +878,7 @@ class TestCredentialIdentityFields(SimpleTestCase):
             ("freshservice_host_field", ExternalDataSourceType.FRESHSERVICE, {"domain"}),
             ("hatchet_host_field", ExternalDataSourceType.HATCHET, {"host"}),
             ("stripe_none", ExternalDataSourceType.STRIPE, set()),
-            ("zendesk_none", ExternalDataSourceType.ZENDESK, set()),
+            ("zendesk_host_field", ExternalDataSourceType.ZENDESK, {"subdomain"}),
             ("custom_none", ExternalDataSourceType.CUSTOM, set()),
         ]
     )

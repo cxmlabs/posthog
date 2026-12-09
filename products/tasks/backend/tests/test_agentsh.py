@@ -82,11 +82,18 @@ class TestGeneratePolicyYaml(TestCase):
         for domain in domains:
             self.assertIn(domain, allow_rule["domains"])
 
-    def test_always_includes_infrastructure_domains(self):
+    @parameterized.expand(
+        [
+            ("ai_gateway", "ai-gateway.us.posthog.com", True),
+            # The compiled allowlist carries the shared set, so a profile that opts out of it stays out.
+            ("shared_wildcard", "*.posthog.com", False),
+            ("direct_provider", "api.anthropic.com", False),
+        ]
+    )
+    def test_adds_only_the_runs_own_infrastructure(self, _name: str, domain: str, admitted: bool):
         policy = yaml.safe_load(generate_policy_yaml([]))
         allow_rule = next(rule for rule in policy["network_rules"] if rule["name"] == "allow-domains")
-        for domain in INFRASTRUCTURE_DOMAINS:
-            self.assertIn(domain, allow_rule["domains"])
+        self.assertEqual(domain in allow_rule["domains"], admitted)
 
     def test_infrastructure_domains_omit_legacy_python_gateway_hosts(self):
         self.assertNotIn("gateway.us.posthog.com", INFRASTRUCTURE_DOMAINS)
@@ -715,6 +722,22 @@ class TestModalSandboxAgentShWrapping(TestCase):
         self.assertIn(ENV_WRAPPER_SCRIPT, cmd)
         self.assertIn("--allowedDomains", cmd)
         self.assertIn("example.com,api.example.com", cmd)
+
+    def test_backgrounded_agentsh_exec_detaches_all_three_streams(self):
+        from products.tasks.backend.logic.services.modal_sandbox import ModalSandbox
+
+        sandbox = ModalSandbox.__new__(ModalSandbox)
+        sandbox.id = "sb-test"
+        cmd = sandbox._build_agent_server_command(
+            repo_path="/tmp/workspace/repos/org/repo",
+            task_id="test-task",
+            run_id="test-run",
+            mode="background",
+            create_pr=True,
+            allowed_domains=["example.com"],
+        )
+        backgrounded = cmd[cmd.index("agentsh exec") : cmd.index("& echo $!")]
+        self.assertIn("</dev/null >/dev/null 2>&1", backgrounded)
 
     def test_command_hands_the_codex_run_token_over_an_inherited_fd(self):
         from products.tasks.backend.logic.services.modal_sandbox import ModalSandbox

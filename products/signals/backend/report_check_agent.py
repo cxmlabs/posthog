@@ -17,6 +17,7 @@ them, so `skill_name` is optional: a check that names none runs on the fleet's f
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -31,6 +32,8 @@ from posthog.dataclasses import frozen
 from posthog.models import Team
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import SignalReport, SignalReportArtefact, SignalReportCheck, SignalScoutConfig
 from products.signals.backend.report_check_telemetry import capture_report_check_dispatch
 from products.signals.backend.report_checks import AgentCheckConfig, parse_check_config
@@ -39,7 +42,12 @@ from products.signals.backend.report_lifecycle import (
     legacy_agent_checks_enabled,
     report_status_filter,
 )
-from products.signals.backend.scout_harness.run_gates import check_fleet_gates, check_run_in_flight, check_spend_gates
+from products.signals.backend.scout_harness.run_gates import (
+    check_fleet_gates,
+    check_run_in_flight,
+    check_scout_spend_limit,
+    check_spend_gates,
+)
 from products.signals.backend.scout_harness.team_limits import withheld_skills_for_team
 from products.skills.backend.models.skills import LLMSkill
 
@@ -90,6 +98,13 @@ class CheckDispatchRefusal:
     reason: str
     detail: str
     retryable: bool
+
+
+def source_check_skill_name(source_products: Iterable[str]) -> str | None:
+    """The lane an `agent` check of a report from these sources gets when its author named none."""
+    # A Cloud Ex Machina verdict needs its own scout; a mixed-source report keeps the fallback lane for its other checks.
+    products = set(source_products)
+    return ASSESSMENT_VERDICT_SCOUT if products and products <= {SignalSourceProduct.CLOUD_EX_MACHINA} else None
 
 
 def resolve_check_skill_name(config: AgentCheckConfig, canonical_team_id: int | None = None) -> str:
@@ -212,7 +227,7 @@ def _refuse_dispatch(skill_name: str, canonical_team_id: int) -> CheckDispatchRe
 
     A check run is an ordinary scout run once it starts, so it honours every control the scheduled
     and manual paths honour (`run_gates`): the enrollment kill switch, the per-team daily run
-    budget, the spend gates, and the single live run per lane. On top of those it needs a lane that
+    budget, the spend gates, the scout's own spend limit, and the single live run per lane. On top of those it needs a lane that
     can actually run, which the coordinator gets from the schedule and this path has to check for
     itself.
     """
@@ -255,7 +270,7 @@ def _refuse_dispatch(skill_name: str, canonical_team_id: int) -> CheckDispatchRe
         )
 
     team = Team.objects.select_related("organization").get(pk=canonical_team_id)
-    spend_rejection = check_spend_gates(team)
+    spend_rejection = check_spend_gates(team) or check_scout_spend_limit(config)
     if spend_rejection is not None:
         return CheckDispatchRefusal(reason=spend_rejection.reason, detail=spend_rejection.detail, retryable=True)
 

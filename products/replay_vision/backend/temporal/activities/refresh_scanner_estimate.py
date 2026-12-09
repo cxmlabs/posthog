@@ -10,12 +10,10 @@ from posthog.clickhouse.client.connection import ClickHouseUser
 
 from products.replay_vision.backend.core.metrics import record_estimate_outcome
 from products.replay_vision.backend.models.replay_scanner import ReplayScanner
-from products.replay_vision.backend.queries import (
-    ESTIMATE_STALE_AFTER,
-    is_experiment_linkage_unresolved,
-    refresh_scanner_estimate,
-)
+from products.replay_vision.backend.models.replay_scanner_sweep_state import ReplayScannerSweepState
+from products.replay_vision.backend.queries import ESTIMATE_STALE_AFTER
 from products.replay_vision.backend.queries.filter_errors import filter_error_message, filter_error_pending
+from products.replay_vision.backend.scanner_estimates import is_experiment_linkage_unresolved, refresh_scanner_estimate
 from products.replay_vision.backend.temporal.decorators import track_activity
 from products.replay_vision.backend.temporal.estimates_types import RefreshScannerEstimateInputs
 
@@ -36,7 +34,7 @@ def refresh_scanner_estimate_activity(inputs: RefreshScannerEstimateInputs) -> b
         return False
     if filter_error_pending(scanner):
         # Stamped like a failed attempt, so the stale-estimate batch stops picking this scanner first.
-        ReplayScanner.objects.filter(pk=scanner.pk).update(estimate_attempted_at=timezone.now())
+        ReplayScannerSweepState.objects.unscoped().filter(pk=scanner.pk).update(estimate_attempted_at=timezone.now())
         record_estimate_outcome("filter_error")
         return False
     try:
