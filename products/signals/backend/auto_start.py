@@ -100,7 +100,6 @@ from products.signals.backend.scout_harness.note_targets import PIPELINE_AUDIENC
 from products.signals.backend.scout_harness.skill_loader import resolve_skill_owner_user_uuids
 from products.signals.backend.signal_metadata import (
     SignalSourceReference,
-    fetch_signals_for_report_sync,
     fetch_source_products_for_reports,
     fetch_source_references_for_report,
 )
@@ -127,7 +126,6 @@ from products.signals.backend.typed_report_links import (
     outgoing_links,
 )
 from products.tasks.backend.facade import api as tasks_facade
-from products.tasks.backend.facade.agent_instructions import CHANGE_CONTRACT_MARKER, CHANGE_CONTRACT_PLAN_CHECK
 from products.tasks.backend.facade.profiles import SourceKind, TaskRunOptions, TaskSource
 from products.tasks.backend.facade.repo_selection_types import PROVISIONAL_CHECKOUT_PATH, RepositoryDiscoveryScope
 from products.tasks.backend.facade.usage import task_run_usage_limited
@@ -331,8 +329,6 @@ _PR_DESCRIPTION_FORM_RULES = (
 
 
 SELF_DRIVING_HEAD_BRANCH_PREFIX = "posthog-self-driving/"
-# The newest source signals whose remediation guidance the implementation task carries.
-SOURCE_REMEDIATION_SIGNAL_CAP = 50
 
 
 def _generate_self_driving_head_branch(title: str) -> str:
@@ -400,35 +396,6 @@ _IMPLEMENTATION_WRITING_STYLE = (
 )
 
 
-def _source_remediation_section(signals: list[dict]) -> str:
-    """The remediation guidance of the source signals, word for word, so no fact of it depends on the research summary."""
-    guidance = list(
-        dict.fromkeys(agent for signal in signals if (agent := (signal.get("remediation") or {}).get("agent")))
-    )
-    if not guidance:
-        return ""
-    section = (
-        "## Source remediation guidance\n"
-        "The source signals of this report carry this guidance. It is authoritative: follow it.\n\n"
-        + "\n\n---\n\n".join(guidance)
-        + "\n\n"
-    )
-    if any((signal.get("extra") or {}).get("change_contract") for signal in signals):
-        section += f"{CHANGE_CONTRACT_MARKER}\n{CHANGE_CONTRACT_PLAN_CHECK}\n\n"
-    return section
-
-
-def _fetch_source_remediation_section(
-    team_id: int,
-    report_id: str,
-    *,
-    ch_user: ClickHouseUser = ClickHouseUser.DEFAULT,
-) -> str:
-    team = Team.objects.get(pk=team_id)
-    signals = fetch_signals_for_report_sync(team, report_id, newest=SOURCE_REMEDIATION_SIGNAL_CAP, ch_user=ch_user)
-    return _source_remediation_section(signals)
-
-
 def _build_autostart_task_description(
     *,
     report_id: str,
@@ -437,7 +404,6 @@ def _build_autostart_task_description(
     repository: str,
     priority: PriorityAssessment | None,
     source_references: list[SignalSourceReference] | None = None,
-    source_remediation: str = "",
     steering: ReportSteering = NO_STEERING,
     supersede: SupersedeDecision = NO_SUPERSEDE,
     scout_experiments: ScoutExperimentResolution | None = None,
@@ -470,7 +436,6 @@ def _build_autostart_task_description(
         f"{priority_line}"
         f"Repository: {repository}\n\n"
         f"{source_issues_line}"
-        f"{source_remediation}"
         f"{steering_section}"
         f"{_fix_loop_instructions(summary)}"
         "Address the symptom described above — not merely an adjacent issue you notice nearby. "
@@ -1212,9 +1177,6 @@ def start_requested_implementation(
                 repository=repo_selection.repository,
                 priority=priority,
                 source_references=_fetch_source_references(request.team_id, request.report_id, ch_user=ch_user),
-                source_remediation=_fetch_source_remediation_section(
-                    request.team_id, request.report_id, ch_user=ch_user
-                ),
                 steering=steering,
                 scout_experiments=resolve_scout_experiments(team, skill_name=PIPELINE_AUDIENCE_IMPLEMENTATION),
             ),
@@ -1834,9 +1796,6 @@ async def maybe_autostart_implementation_task(
     source_references = await database_sync_to_async(_fetch_source_references, thread_sensitive=False)(
         team_id, report_id, ch_user=ch_user
     )
-    source_remediation = await database_sync_to_async(_fetch_source_remediation_section, thread_sensitive=False)(
-        team_id, report_id, ch_user=ch_user
-    )
     steering = await database_sync_to_async(load_report_steering, thread_sensitive=False)(
         team_id, report_id, memory_writable=grants_scratchpad_write(IMPLEMENTATION_MCP_SCOPES)
     )
@@ -1859,7 +1818,6 @@ async def maybe_autostart_implementation_task(
                 repository=repository,
                 priority=priority,
                 source_references=source_references,
-                source_remediation=source_remediation,
                 steering=steering,
                 supersede=supersede,
                 scout_experiments=scout_experiments,

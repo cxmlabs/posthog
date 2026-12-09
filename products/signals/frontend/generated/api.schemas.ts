@@ -7291,44 +7291,9 @@ export interface CloudExMachinaCodeLeverLocationApi {
     paths: string[]
 }
 
-export interface CloudExMachinaContractAssetApi {
-    account_id: string
-    region: string | null
-    asset_type: string
-    name: string
-    parent_name: string | null
-}
-
-export interface CloudExMachinaContractExclusionApi {
-    predicate: string
-    reason: string | null
-}
-
-export interface CloudExMachinaExpectedPlanApi {
-    member_action: string
-    sibling_action: string
-    destroy_count: number
-    replace_count: number
-}
-
-/**
- * @nullable
- */
-export type CloudExMachinaChangeContractApiTargetPredicate = { [key: string]: unknown } | null
-
-export interface CloudExMachinaChangeContractApi {
-    members: CloudExMachinaContractAssetApi[]
-    unchanged_siblings: CloudExMachinaContractAssetApi[]
-    exclusions: CloudExMachinaContractExclusionApi[]
-    /** @nullable */
-    target_predicate: CloudExMachinaChangeContractApiTargetPredicate
-    expected_plan: CloudExMachinaExpectedPlanApi
-}
-
 export interface CloudExMachinaScannerFindingSignalExtraApi {
     repository_url: string | null
     code_lever: CloudExMachinaCodeLeverLocationApi[]
-    change_contract: CloudExMachinaChangeContractApi | null
     html_url: string | null
     pull_request_url: string | null
     pull_request_state: string | null

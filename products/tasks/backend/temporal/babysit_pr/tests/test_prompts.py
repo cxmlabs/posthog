@@ -32,11 +32,3 @@ class TestBuildWakePrompt(SimpleTestCase):
         assert "/trunk merge" in prompt
         assert "Never enable auto-merge" in prompt
         assert "Never approve the PR" in prompt
-
-    @parameterized.expand([("contract", True), ("no_contract", False)])
-    def test_plan_check_rides_only_a_task_with_a_change_contract(self, _name, change_contract):
-        prompt = build_wake_prompt(
-            "https://github.com/acme/widgets/pull/7", AttentionSet(), change_contract=change_contract
-        )
-        assert ("## Change contract plan check" in prompt) is change_contract
-        assert ("`<!-- change-contract-plan-match: <head sha> -->`" in prompt) is change_contract
