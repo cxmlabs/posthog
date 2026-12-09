@@ -5,12 +5,9 @@ from typing import Any
 from posthog.dataclasses import frozen
 from posthog.temporal.common.errors import truncate_for_temporal_payload
 
-from products.tasks.backend.prompts import PLAN_MATCH_MARKER_RE
-
 BODY_EXCERPT_MAX_CHARS = 1500
 
 CONFLICT_KEY = "merge-conflict"
-PLAN_MATCH_KEY = "change-contract-plan-match"
 
 # `@posthog <command>` lines belong to the pull request comment dispatcher (products/commands),
 # which also marks its replies. Neither is feedback for this loop, and acting on a command such as
@@ -72,12 +69,6 @@ class PRSnapshot:
     review_threads_complete: bool = False
     head_ref: str = ""
     merge_queue_push_would_eject: bool = False
-    change_contract_required: bool = False
-    plan_match_recorded: bool = False
-
-    @property
-    def plan_match_missing(self) -> bool:
-        return self.change_contract_required and not self.plan_match_recorded
 
     @property
     def can_mark_ready(self) -> bool:
@@ -91,7 +82,6 @@ class PRSnapshot:
             and not self.failing_checks
             and not self.unresolved_threads
             and self.review_decision != "CHANGES_REQUESTED"
-            and not self.plan_match_missing
         )
 
     @property
@@ -99,14 +89,11 @@ class PRSnapshot:
         return self.pr_state in ("merged", "closed")
 
     @classmethod
-    def from_raw(cls, raw: dict[str, Any], pr_url: str, change_contract_required: bool = False) -> "PRSnapshot":
-        head_sha = raw.get("head_sha") or ""
+    def from_raw(cls, raw: dict[str, Any], pr_url: str) -> "PRSnapshot":
         return cls(
             pr_url=raw.get("url") or pr_url,
             pr_state=raw.get("state") or "unknown",
-            head_sha=head_sha,
-            change_contract_required=change_contract_required,
-            plan_match_recorded=bool(head_sha) and head_sha in PLAN_MATCH_MARKER_RE.findall(raw.get("body") or ""),
+            head_sha=raw.get("head_sha") or "",
             has_conflict=bool(raw.get("has_conflict")),
             author_login=raw.get("author_login"),
             ci_status=raw.get("ci_status") or "none",
@@ -152,11 +139,10 @@ class AttentionSet:
     threads: list[ReviewThreadItem] = field(default_factory=list)
     comments: list[CommentItem] = field(default_factory=list)
     conflict: bool = False
-    plan_match_missing: bool = False
 
     @property
     def is_empty(self) -> bool:
-        return not (self.failing_checks or self.threads or self.comments or self.conflict or self.plan_match_missing)
+        return not (self.failing_checks or self.threads or self.comments or self.conflict)
 
     def capped(self, max_threads: int, max_comments: int) -> "AttentionSet":
         """The newest threads and comments the wake prompt actually renders. Recording only
@@ -167,7 +153,6 @@ class AttentionSet:
             threads=self.threads[-max_threads:],
             comments=self.comments[-max_comments:],
             conflict=self.conflict,
-            plan_match_missing=self.plan_match_missing,
         )
 
 
@@ -192,10 +177,6 @@ class BabysitJournal:
             ],
             comments=[comment for comment in snapshot.comments if comment.id not in self.comment_ids],
             conflict=snapshot.has_conflict and not (same_head and CONFLICT_KEY in self.head_keys),
-            # Once per head, after the plan of that head can exist.
-            plan_match_missing=snapshot.plan_match_missing
-            and snapshot.ci_status != "pending"
-            and not (same_head and PLAN_MATCH_KEY in self.head_keys),
         )
 
     def record(self, snapshot: PRSnapshot, attention: AttentionSet) -> "BabysitJournal":
@@ -205,8 +186,6 @@ class BabysitJournal:
                 head_keys.append(check.key)
         if attention.conflict and CONFLICT_KEY not in head_keys:
             head_keys.append(CONFLICT_KEY)
-        if attention.plan_match_missing and PLAN_MATCH_KEY not in head_keys:
-            head_keys.append(PLAN_MATCH_KEY)
         return BabysitJournal(
             threads={**self.threads, **{thread.id: thread.last_comment_id for thread in attention.threads}},
             comment_ids=self.comment_ids
