@@ -104,9 +104,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         }
 
     def get_canonical_descriptions(self) -> CanonicalDescriptions:
-        from products.warehouse_sources.sources.cloud_ex_machina.canonical_descriptions import (  # noqa: PLC0415
-            CANONICAL_DESCRIPTIONS,
-        )
+        from products.warehouse_sources.sources.cloud_ex_machina.canonical_descriptions import CANONICAL_DESCRIPTIONS
 
         return CANONICAL_DESCRIPTIONS
 
