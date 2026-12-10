@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
 
+import pytest
+
 from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
 from products.warehouse_sources.sources.cloud_ex_machina.source import CloudExMachinaSource
-from products.warehouse_sources.sources.sdk.testing import ScriptedResponse, SourceDriver
+from products.warehouse_sources.sources.sdk.testing import ScriptedResponse, SourceDriver, always, scripted_network
 
 
 def _config(tenant: str = "acme") -> CloudExMachinaSourceConfig:
@@ -34,6 +36,7 @@ class TestCloudExMachinaSource:
         assert result.params("limit") == ["200", "200"]
         assert result.params("cursor") == [None, "c1"]
         assert result.params("updated_after") == [None, None]
+        assert [options.get("capture", True) for options in result.session_options] == [False]
 
     def test_incremental_run_sends_the_last_updated_at(self) -> None:
         result = _driver().run(
@@ -95,3 +98,17 @@ class TestCloudExMachinaSource:
 
         assert valid is False
         assert message is not None and "tenant" in message
+
+    @pytest.mark.parametrize(
+        "status, valid, message_part",
+        [(200, True, None), (401, False, "API key"), (404, False, "tenant or organization ID")],
+    )
+    def test_credential_probe_maps_the_status_and_captures_no_sample(
+        self, status: int, valid: bool, message_part: str | None
+    ) -> None:
+        with scripted_network(always(ScriptedResponse(status=status, json={"results": []}))) as network:
+            ok, message = CloudExMachinaSource().validate_credentials(_config(), team_id=1)
+
+        assert ok is valid
+        assert message_part is None or (message is not None and message_part in message)
+        assert [options.get("capture", True) for options in network.session_options] == [False]

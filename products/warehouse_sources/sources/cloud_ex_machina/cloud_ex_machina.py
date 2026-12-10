@@ -82,6 +82,8 @@ def cloud_ex_machina_source(
             ),
             "allow_redirects": False,
             "request_timeout": REQUEST_TIMEOUT_SECONDS,
+            # Rows hold cost figures and free-text plans; keep them out of diagnostic samples.
+            "capture": False,
         },
         "resources": [resource_config],
     }
@@ -108,7 +110,7 @@ def validate_credentials(config: CloudExMachinaSourceConfig) -> tuple[bool, str 
     except ValueError:
         return False, "Enter the tenant and the organization ID from your Cloud Ex Machina page address."
     _ok, status = validate_via_probe(
-        lambda: make_tracked_session(redact_values=(config.api_key,), allow_redirects=False),
+        lambda: make_tracked_session(redact_values=(config.api_key,), allow_redirects=False, capture=False),
         f"{base_url}/opportunities/export?limit=1",
         headers={API_KEY_HEADER: config.api_key, "Accept": "application/json"},
         # The key rides in a custom header, which requests does not strip on a redirect.
