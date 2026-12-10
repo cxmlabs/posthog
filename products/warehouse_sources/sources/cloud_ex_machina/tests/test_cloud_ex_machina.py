@@ -82,6 +82,14 @@ class TestCloudExMachinaSource:
         assert "401" in str(result.raised)
         assert result.rows == []
 
+    def test_repeated_cursor_fails_fast(self) -> None:
+        page = ScriptedResponse(
+            json={"results": [{"id": "a", "updated_at": "2026-11-01T00:00:00Z"}], "next_cursor": "c1"}
+        )
+        result = _driver().run("opportunities", [page, page])
+
+        assert "repeated cursor" in str(result.raised)
+
     def test_tenant_outside_the_api_domain_is_refused_before_any_request(self) -> None:
         valid, message = CloudExMachinaSource().validate_credentials(_config(tenant="evil.com/x"), team_id=1)
 

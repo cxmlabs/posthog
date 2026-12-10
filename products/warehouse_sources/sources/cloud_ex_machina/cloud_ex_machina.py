@@ -77,7 +77,9 @@ def cloud_ex_machina_source(
             "base_url": api_url(config),
             "headers": {"Accept": "application/json"},
             "auth": {"type": "api_key", "name": API_KEY_HEADER, "api_key": config.api_key, "location": "header"},
-            "paginator": JSONResponseCursorPaginator(cursor_path="next_cursor", cursor_param="cursor"),
+            "paginator": JSONResponseCursorPaginator(
+                cursor_path="next_cursor", cursor_param="cursor", raise_on_repeated_cursor=True
+            ),
             "allow_redirects": False,
             "request_timeout": REQUEST_TIMEOUT_SECONDS,
         },
