@@ -1,13 +1,13 @@
-"""Signal emitter for CloudExMachina `opportunities` (record kind: scanner_finding).
+"""Signal emitter for Cloud ex Machina `opportunities` (record kind: scanner_finding).
 
 One row is one published cloud cost opportunity. Only a qualified opportunity with a named code lever
 emits: without a repository, research cannot reach the code. A row with `deleted_at` set is a tombstone
-of an opportunity that Cloud Ex Machina withdrew, and never emits.
+of an opportunity that Cloud ex Machina withdrew, and never emits.
 
 The description is the title and the body, word for word and never summarized. Savings, the code lever
 and links go to `extra`. The remediation plan goes to `remediation`, word for word, and the agent guidance
-always ends with the verification rule: one follow-up check reads the daily assessments of the opportunity
-after the merge of the fix. An open pull request on the vendor side is named in the description, so
+always ends with the verification rule: one follow-up check reads the Cloud ex Machina verdict of the
+opportunity after the merge of the fix. An open pull request on the vendor side is named in the description, so
 research sees that a fix is in flight.
 
 The version part of the idempotency key is a hash of the emitted material, so a changed opportunity
@@ -68,19 +68,22 @@ _EXTRA_TEXT_FIELDS = (
 
 CLOUD_EX_MACHINA_FIELDS = ("id", "title", "description", "code_lever", "remediation_plan", *_EXTRA_TEXT_FIELDS)
 
-# Research writes an `agent` check from this text. The check runs with `execute-sql` (HogQL), and the
-# Monitoring window starts at the merge of the fix pull request.
+# Research copies this text into the instructions of an `agent` check and sets its soak from it. The check
+# runs with `execute-sql` (HogQL), and the Monitoring window starts at the merge of the fix pull request.
 VERIFICATION_RULE = (
-    "Verification: after the fix merges, schedule one `agent` check. Set `soak_hours` to 96 or more and set no "
-    "`run_interval_minutes`: the check must wait at least 96 hours after the merge before its one evaluation, "
-    "because Cloud Ex Machina measures the saving on daily billing data. "
+    "Verification: after the fix merges, schedule one `agent` check. Set `soak_hours` to 240 and set no "
+    "`run_interval_minutes`: the check evaluates once, 240 hours after the merge, because the reading needs "
+    "the fix day, 7 read days and a 2-day read lag. "
     "Its instructions name `opportunity_id` = '{opportunity_id}' and state this rule. "
-    "With `execute-sql` (HogQL), read the warehouse table `cloudexmachina_opportunity_assessments` for that "
-    "`opportunity_id`. Keep only the rows whose `assessment_date` is after the UTC day of the merge and not after "
-    "the UTC day of the window end. Take the kept row with the latest `assessment_date`. "
-    "`verdict` = `saving_supported` means passed. `cost_rose` means failed. "
-    "`not_yet`, `cannot_tell` or any other verdict means inconclusive, awaiting data. "
-    "No kept row also means inconclusive, awaiting data."
+    "With `execute-sql` (HogQL), read the row of the warehouse table `cloudexmachina_opportunities` whose `id` "
+    "is that `opportunity_id`. The merge day is the UTC day of the merge. "
+    "1. If `final_window_verdict` is `saving_supported` or `cost_rose` and `final_window_started_on` is after "
+    "the merge day, use `final_window_verdict`. "
+    "2. Else, if `assessment_first_compared_day` is after the merge day and `assessment_compared_days` is 7 or "
+    "more, use `assessment_reading_verdict`. "
+    "3. Else the result is inconclusive. "
+    "The verdict used decides the result: `saving_supported` means passed, `cost_rose` means failed, any other "
+    "value means inconclusive. No row also means inconclusive."
 )
 
 

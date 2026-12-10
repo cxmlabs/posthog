@@ -83,8 +83,17 @@ def test_emits_contract_valid_signal_with_remediation():
     assert "updated_at" not in output.extra
     assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
-    assert "`cloudexmachina_opportunity_assessments`" in output.remediation.agent
-    assert "at least 96 hours after the merge" in output.remediation.agent
+    for rule_part in (
+        "`cloudexmachina_opportunities`",
+        "`final_window_verdict`",
+        "`final_window_started_on`",
+        "`assessment_first_compared_day`",
+        "`assessment_compared_days`",
+        "`assessment_reading_verdict`",
+        "`soak_hours` to 240",
+    ):
+        assert rule_part in output.remediation.agent
+    assert "opportunity_assessments" not in output.remediation.agent
     assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
 
 
