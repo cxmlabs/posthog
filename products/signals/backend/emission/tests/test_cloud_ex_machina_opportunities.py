@@ -84,7 +84,7 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
     for rule_part in (
-        "`cloudexmachina_opportunities`",
+        "`cloudexmachina.opportunities` (`cloudexmachina.<prefix>.opportunities` when the source has a prefix)",
         "`final_window_verdict`",
         "`final_window_started_on`",
         "`assessment_first_compared_day`",
