@@ -10,10 +10,12 @@ always ends with the verification rule: one follow-up check reads the daily asse
 after the merge of the fix. An open pull request on the vendor side is named in the description, so
 research sees that a fix is in flight.
 
-`updated_at` moves when the opportunity, its pull request or its plan changes, so it is the version part
-of the idempotency key, and a changed opportunity returns to its report.
+The version part of the idempotency key is a hash of the emitted material, so a changed opportunity
+returns to its report, and the daily move of `updated_at` alone does not.
 """
 
+import json
+import hashlib
 from typing import Any
 
 from structlog import get_logger
@@ -117,6 +119,21 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
     verification = VERIFICATION_RULE.format(opportunity_id=opportunity_id)
     remediation = SignalRemediation(human=plan or "", agent="\n\n".join(part for part in (plan, verification) if part))
 
+    material_version = hashlib.sha256(
+        json.dumps(
+            {
+                "title": title,
+                "description": record.get("description"),
+                "remediation_plan": plan,
+                "code_lever": extra["code_lever"],
+                "pull_request_url": extra["pull_request_url"],
+                "pull_request_state": extra["pull_request_state"],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+
     return SignalEmitterOutput(
         source_product="cloud_ex_machina",
         source_type="scanner_finding",
@@ -125,7 +142,7 @@ def cloud_ex_machina_opportunity_emitter(team_id: int, record: dict[str, Any]) -
         weight=1.0,
         extra=extra,
         remediation=remediation,
-        idempotency_key=f"{opportunity_id}:{extra['updated_at']}",
+        idempotency_key=f"{opportunity_id}:{material_version}",
     )
 
 
