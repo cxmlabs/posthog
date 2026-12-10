@@ -1239,6 +1239,7 @@ class TestEmitSignals:
             description="bug report",
             weight=0.5,
             extra={},
+            remediation=None,
             idempotency_key=None,
             signal_id=output.signal_id,
             sync_with_source=False,
