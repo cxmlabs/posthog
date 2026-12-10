@@ -2628,7 +2628,6 @@ class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
     cost_current_monthly: str | None
     cost_currency_code: str | None
     effort_level: str | None
-    updated_at: str | None
 
 
 class CloudExMachinaScannerFindingSignalInput(SignalInputBase):
