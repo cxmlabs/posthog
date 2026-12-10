@@ -80,6 +80,7 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.description == f"{OPPORTUNITY['title']}\n{OPPORTUNITY['description']}"
     assert output.extra["code_lever"] == [{"repository": "acme/infra", "paths": ["terraform/s3.tf", "jobs/export.py"]}]
     assert output.extra["cost_savings_annual"] == "12000.5"
+    assert "updated_at" not in output.extra
     assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
     assert "`cloudexmachina_opportunity_assessments`" in output.remediation.agent

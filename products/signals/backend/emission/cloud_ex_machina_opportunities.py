@@ -64,7 +64,6 @@ _EXTRA_TEXT_FIELDS = (
     "cost_current_monthly",
     "cost_currency_code",
     "effort_level",
-    "updated_at",
 )
 
 CLOUD_EX_MACHINA_FIELDS = ("id", "title", "description", "code_lever", "remediation_plan", *_EXTRA_TEXT_FIELDS)
