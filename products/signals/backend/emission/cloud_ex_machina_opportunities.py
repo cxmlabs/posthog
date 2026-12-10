@@ -160,7 +160,6 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     where_clause="lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL",
     order_by="toFloat(cost_savings_annual) DESC",
     cursor_id_field="id",
-    max_records=100,
-    first_sync_lookback_days=30,
+    max_records=200,
     actionability_prompt=COST_ACTIONABILITY_PROMPT,
 )
