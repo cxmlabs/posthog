@@ -85,7 +85,6 @@ def test_emits_contract_valid_signal_with_remediation():
     assert "`cloudexmachina_opportunity_assessments`" in output.remediation.agent
     assert "at least 96 hours after the merge" in output.remediation.agent
     assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
-    assert output.idempotency_key == f"{OPPORTUNITY['id']}:{OPPORTUNITY['updated_at']}"
 
 
 def test_open_pull_request_is_named_in_description():
@@ -108,6 +107,17 @@ def test_sparse_row_still_carries_the_verification_rule():
     assert output.remediation.human == ""
     assert output.remediation.agent.startswith("Verification:")
     assert output.extra["code_lever"] == []
+
+
+def test_idempotency_key_moves_only_with_the_emitted_material():
+    def key(**changes):
+        output = cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, **changes})
+        assert output is not None
+        return output.idempotency_key
+
+    assert key(updated_at="2026-12-01T10:00:00Z") == key()
+    assert key(pull_request_state="merged") != key()
+    assert key().startswith(f"{OPPORTUNITY['id']}:")
 
 
 @pytest.mark.parametrize("field", ["id", "title"])
