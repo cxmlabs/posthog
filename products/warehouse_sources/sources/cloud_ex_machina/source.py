@@ -53,9 +53,9 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             keywords=["cxm", "finops", "cloud cost"],
             label="Cloud ex Machina",
             releaseStatus=ReleaseStatus.BETA,
-            caption="""Enter your Cloud Ex Machina tenant, organization ID and API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
+            caption="""Enter your Cloud ex Machina tenant, organization ID and API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
 
-Your Cloud Ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
+Your Cloud ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
 
 The `opportunities` table holds one row per opportunity: the resource, the savings, the effort and, when known, the code that drives the cost. The `opportunity_assessments` table holds one row per opportunity and billing day.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
@@ -94,12 +94,12 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
     def get_non_retryable_errors(self) -> dict[str, str | None]:
         return {
             "401 Client Error: Unauthorized": (
-                "Cloud Ex Machina didn't accept your API key. Create a new key in Cloud Ex Machina, "
+                "Cloud ex Machina didn't accept your API key. Create a new key in Cloud ex Machina, "
                 "then reconnect the source."
             ),
             "403 Client Error: Forbidden": (
-                "Your Cloud Ex Machina API key can't read opportunities. Create a key with read access in "
-                "Cloud Ex Machina, then reconnect the source."
+                "Your Cloud ex Machina API key can't read opportunities. Create a key with read access in "
+                "Cloud ex Machina, then reconnect the source."
             ),
         }
 

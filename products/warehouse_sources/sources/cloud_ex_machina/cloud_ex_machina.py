@@ -39,9 +39,9 @@ def _iso(value: Any) -> str:
 
 def api_url(config: CloudExMachinaSourceConfig) -> str:
     tenant, organization_id = config.tenant.strip().lower(), config.organization_id.strip()
-    # The tenant becomes a host name, so it must not leave the Cloud Ex Machina domain.
+    # The tenant becomes a host name, so it must not leave the Cloud ex Machina domain.
     if not TENANT.match(tenant) or not ORGANIZATION_ID.match(organization_id):
-        raise ValueError("The Cloud Ex Machina tenant or organization ID is not valid")
+        raise ValueError("The Cloud ex Machina tenant or organization ID is not valid")
     return f"https://api.{tenant}.cloudexmachina.io/v1/{organization_id}/acxm"
 
 
@@ -55,7 +55,7 @@ def cloud_ex_machina_source(
     should_use_incremental_field: bool,
 ) -> SourceResponse:
     if endpoint not in CLOUD_EX_MACHINA_ENDPOINTS:
-        raise ValueError(f"Unknown Cloud Ex Machina schema '{endpoint}'")
+        raise ValueError(f"Unknown Cloud ex Machina schema '{endpoint}'")
     path, primary_keys, partition_key = CLOUD_EX_MACHINA_ENDPOINTS[endpoint]
 
     endpoint_config: Endpoint = {
@@ -118,7 +118,7 @@ def validate_credentials(config: CloudExMachinaSourceConfig) -> tuple[bool, str 
     try:
         base_url = api_url(config)
     except ValueError:
-        return False, "Enter the tenant and the organization ID from your Cloud Ex Machina page address."
+        return False, "Enter the tenant and the organization ID from your Cloud ex Machina page address."
     _ok, status = validate_via_probe(
         lambda: make_tracked_session(redact_values=(config.api_key,), allow_redirects=False, capture=False),
         f"{base_url}/opportunities/export?limit=1",
@@ -131,10 +131,10 @@ def validate_credentials(config: CloudExMachinaSourceConfig) -> tuple[bool, str 
     if status in (401, 403):
         return (
             False,
-            "Cloud Ex Machina didn't accept this API key. Create a new key in Cloud Ex Machina, then try again.",
+            "Cloud ex Machina didn't accept this API key. Create a new key in Cloud ex Machina, then try again.",
         )
     if status == 404:
-        return False, "Cloud Ex Machina doesn't know this tenant or organization ID. Check both, then try again."
+        return False, "Cloud ex Machina doesn't know this tenant or organization ID. Check both, then try again."
     if status is None:
-        return False, "Couldn't reach the Cloud Ex Machina API. Check the tenant, then try again in a few minutes."
-    return False, f"The Cloud Ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."
+        return False, "Couldn't reach the Cloud ex Machina API. Check the tenant, then try again in a few minutes."
+    return False, f"The Cloud ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."

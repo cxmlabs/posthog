@@ -4,7 +4,7 @@ _DOCS = "https://docs.cloudexmachina.io"
 
 CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
     "opportunities": {
-        "description": "A cloud cost opportunity that Cloud Ex Machina found and published: one resource, one change, one saving.",
+        "description": "A cloud cost opportunity that Cloud ex Machina found and published: one resource, one change, one saving.",
         "docs_url": _DOCS,
         "columns": {
             "id": "The unique ID of the opportunity.",
@@ -26,18 +26,18 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
             "effort_level": "The estimated effort of the change.",
             "priority_indicator": "The priority of the opportunity.",
-            "html_url": "The page of the opportunity in Cloud Ex Machina.",
+            "html_url": "The page of the opportunity in Cloud ex Machina.",
             "pull_request_url": "The pull request that applies the change, when one exists.",
             "pull_request_state": "The state of that pull request, for example `open` or `merged`.",
             "pull_request_merged_at": "When that pull request merged, empty until it merges.",
             "qualified_at": "When the opportunity became ready to act on.",
-            "published_at": "When Cloud Ex Machina published the opportunity.",
+            "published_at": "When Cloud ex Machina published the opportunity.",
             "updated_at": "When the opportunity, its code lever, its pull request or its plan last changed.",
-            "deleted_at": "When Cloud Ex Machina withdrew the opportunity. A row with this value is a tombstone: ignore it.",
+            "deleted_at": "When Cloud ex Machina withdrew the opportunity. A row with this value is a tombstone: ignore it.",
         },
     },
     "opportunity_assessments": {
-        "description": "The measured saving of one published Cloud Ex Machina opportunity on one billing day.",
+        "description": "The measured saving of one published Cloud ex Machina opportunity on one billing day.",
         "docs_url": _DOCS,
         "columns": {
             "opportunity_id": "The UUID of the opportunity.",
@@ -48,10 +48,10 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "observed_cost_amount": "The cost of the resource on the billing day, in `cost_currency_code`.",
             "measured_saving_amount": "The baseline cost minus the observed cost, in `cost_currency_code`.",
             "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
-            "measurement_mode": "How Cloud Ex Machina measured the saving.",
+            "measurement_mode": "How Cloud ex Machina measured the saving.",
             "assessment_confidence": "The confidence of the measurement.",
             "is_assessment_final": "True when later billing data cannot change the row.",
-            "computed_at": "When Cloud Ex Machina computed the figures.",
+            "computed_at": "When Cloud ex Machina computed the figures.",
             "updated_at": "The later of `computed_at` and the publication time of the opportunity. The export orders and pages on it.",
         },
     },
