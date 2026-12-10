@@ -1242,6 +1242,7 @@ class TestEmitSignals:
             description="bug report",
             weight=0.5,
             extra={},
+            remediation=None,
             idempotency_key=None,
             signal_id=output.signal_id,
             sync_with_source=False,
@@ -1797,3 +1798,46 @@ class TestEmitActivitySourceConfigThreading:
         assert run_mock.call_args.kwargs["source_config"] == {"steering": "skip chores"}
         # The scope filter reads the blob from this context, so the handoff needs its own assertion.
         assert captured_context["source_config"] == {"steering": "skip chores"}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestEmitActivityFailedEmissionWindow:
+    @pytest.mark.asyncio
+    async def test_failed_emission_window_is_emitted_by_the_next_sync(self, team: Team):
+        row_at = datetime(2026, 1, 2, tzinfo=UTC)
+        row = {"id": "1", "description": "row of the failed window"}
+
+        def fetcher(team, config, context):
+            return [row] if datetime.fromisoformat(context["last_synced_at"]) < row_at else []
+
+        schema = MagicMock()
+        schema.table.name = "test_table"
+        schema_id = uuid.uuid4()
+
+        async def sync(last_synced_at: datetime) -> None:
+            await emit_data_import_signals_activity(
+                EmitSignalsActivityInputs(
+                    team_id=team.id,
+                    schema_id=schema_id,
+                    source_id=uuid.uuid4(),
+                    job_id="job-x",
+                    source_type="GitHub",
+                    schema_name="issues",
+                    last_synced_at=last_synced_at.isoformat(),
+                )
+            )
+
+        with (
+            patch(f"{ACTIVITY_MODULE_PATH}.Heartbeater"),
+            patch(f"{ACTIVITY_MODULE_PATH}.get_signal_config", return_value=_make_config(record_fetcher=fetcher)),
+            patch(f"{ACTIVITY_MODULE_PATH}._fetch_schema_and_team", AsyncMock(return_value=(schema, team))),
+            patch(f"{ACTIVITY_MODULE_PATH}.afetch_source_config", AsyncMock(return_value={})),
+            patch(f"{ACTIVITY_MODULE_PATH}.get_data_warehouse_table_name", return_value="test.table"),
+            patch(f"{ACTIVITY_MODULE_PATH}.run_signal_pipeline", new_callable=AsyncMock) as run_mock,
+        ):
+            run_mock.side_effect = [RuntimeError("All 1 signal emissions failed"), {"status": "success"}]
+            with pytest.raises(RuntimeError):
+                await sync(datetime(2026, 1, 1, tzinfo=UTC))
+            await sync(datetime(2026, 1, 3, tzinfo=UTC))
+
+        assert run_mock.call_args.kwargs["records"] == [row]
