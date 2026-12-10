@@ -57,7 +57,7 @@ def replay_window_start(
 def fetch_records(
     team: Team, config: SignalSourceTableConfig, context: dict[str, Any], *, schema_id: UUID
 ) -> FetchedWindow:
-    """Run the source's fetcher, starting from any window a filtered fetch failed to read.
+    """Run the source's fetcher, starting from any window an earlier fetch or emission failed to process.
 
     Call `complete_fetch` once the records are processed. Until then the stored window stays, so a failure
     after the fetch reads it again.
@@ -103,16 +103,7 @@ def fetch_records(
     try:
         records = config.record_fetcher(team, config, context)
     except Exception as error:
-        if filtered and window_start is not None:
-            try:
-                record_fetch_failure(key, window_start=window_start, error=error, filter_fingerprint=filter_fingerprint)
-            except Exception:
-                logger.exception(
-                    "Could not record a failed fetch window",
-                    signal_source_product=config.source_product,
-                    signal_source_type=config.source_type,
-                    signals_type="data-import-signals",
-                )
+        _keep_failed_window(key, window_start, error, filter_fingerprint)
         raise
     capped = bool(context.get(WINDOW_CAPPED_KEY))
     return FetchedWindow(
@@ -125,6 +116,28 @@ def fetch_records(
         tracked=tracked,
         filter_fingerprint=filter_fingerprint,
     )
+
+
+def fail_fetch(fetched: FetchedWindow, error: Exception) -> None:
+    """Keep the window of fetched records that failed to emit, so the next sync reads it again."""
+    _keep_failed_window(fetched.key, fetched.window_start, error, fetched.filter_fingerprint)
+
+
+def _keep_failed_window(
+    key: FilterStateKey, window_start: datetime | None, error: Exception, filter_fingerprint: str
+) -> None:
+    # The next sync starts at the watermark after this window, so an unkept window is never read again.
+    if window_start is None:
+        return
+    try:
+        record_fetch_failure(key, window_start=window_start, error=error, filter_fingerprint=filter_fingerprint)
+    except Exception:
+        logger.exception(
+            "Could not record a failed fetch window",
+            signal_source_product=key.source_product,
+            signal_source_type=key.source_type,
+            signals_type="data-import-signals",
+        )
 
 
 def complete_fetch(fetched: FetchedWindow) -> None:
