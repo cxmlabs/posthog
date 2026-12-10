@@ -1316,6 +1316,15 @@ export const EXTERNAL_SIGNAL_SOURCES = [
         requiredTables: ['alerts'],
         sourceType: 'incident',
     },
+    {
+        source: 'cloud_ex_machina',
+        label: 'Cloud ex Machina',
+        category: 'cost',
+        watches: 'Surface qualified cloud cost opportunities that a code change can fix',
+        dwSourceType: 'CloudExMachina',
+        requiredTables: ['opportunities'],
+        sourceType: 'scanner_finding',
+    },
 ] as const satisfies readonly ExternalSignalSourceDefinition[]
 
 export type ExternalSignalSource = (typeof EXTERNAL_SIGNAL_SOURCES)[number]['source']
