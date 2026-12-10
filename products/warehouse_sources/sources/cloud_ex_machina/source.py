@@ -41,6 +41,11 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
         return source_key(SOURCE_KEY)
 
     @property
+    def connection_host_fields(self) -> list[str]:
+        # `tenant` names the host that receives the stored API key; retargeting it must re-require the key.
+        return ["tenant"]
+
+    @property
     def get_source_config(self) -> SourceConfig:
         return SourceConfig(
             name=self.source_type,
