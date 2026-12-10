@@ -30,9 +30,32 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "pull_request_url": "The pull request that applies the change, when one exists.",
             "pull_request_state": "The state of that pull request, for example `open` or `merged`.",
             "pull_request_merged_at": "When that pull request merged, empty until it merges.",
+            "final_window_verdict": (
+                "The verdict of the latest completed window of final billing days after the change: "
+                "`saving_supported`, `cost_rose`, `not_yet` or `cannot_tell`."
+            ),
+            "final_window_started_on": "The first billing day of that window, empty until a window completes.",
+            "final_window_ended_on": "The last billing day of that window, empty until a window completes.",
+            "final_window_savings_monthly": (
+                "The monthly saving that window measured, in USD: negative when the cost rose, empty without a figure."
+            ),
+            "assessment_reading_verdict": (
+                "The verdict of the current reading over the latest billing days, final or not, with the same four values."
+            ),
+            "assessment_first_compared_day": "The first billing day that the current reading compares, empty before any day compares.",
+            "assessment_compared_days": "The number of billing days that the current reading compares, empty before any day compares.",
+            "assessment_confidence": "The confidence of the current reading, from 1 (low) to 3 (high), empty without a figure.",
+            "is_assessment_final": "True when every day of the current reading is final, so later billing data cannot change it.",
+            "assessment_reading_savings_monthly": (
+                "The monthly saving of the current reading, in USD: negative when the cost rose, empty without a figure."
+            ),
             "qualified_at": "When the opportunity became ready to act on.",
+            "resolved_at": "When the opportunity entered `done` or `partially_done`, empty in any other stage.",
             "published_at": "When Cloud ex Machina published the opportunity.",
-            "updated_at": "When the opportunity, its code lever, its pull request or its plan last changed.",
+            "updated_at": (
+                "When the opportunity, its assets, its pull request, its plan or its daily assessments last changed. "
+                "Each new daily assessment moves it."
+            ),
             "deleted_at": "When Cloud ex Machina withdrew the opportunity. A row with this value is a tombstone: ignore it.",
         },
     },
