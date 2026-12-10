@@ -7078,7 +7078,6 @@ export interface CloudExMachinaScannerFindingSignalExtraApi {
     cost_current_monthly: string | null
     cost_currency_code: string | null
     effort_level: string | null
-    updated_at: string | null
 }
 
 export type NewrelicIssueSignalExtraKindEnumApi =
