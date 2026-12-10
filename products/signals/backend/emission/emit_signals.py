@@ -15,7 +15,7 @@ from posthog.temporal.common.base import PostHogWorkflow
 from posthog.temporal.common.heartbeat import LivenessHeartbeater as Heartbeater
 
 from products.signals.backend.emission import get_signal_config
-from products.signals.backend.emission.fetch_window import complete_fetch, fetch_records
+from products.signals.backend.emission.fetch_window import complete_fetch, fail_fetch, fetch_records
 from products.signals.backend.emission.pipeline import run_signal_pipeline
 from products.signals.backend.emission.steering import afetch_source_config
 from products.warehouse_sources.backend.facade.hooks import EmitSignalsActivityInputs
@@ -55,13 +55,17 @@ async def emit_data_import_signals_activity(inputs: EmitSignalsActivityInputs) -
         fetched = await database_sync_to_async(fetch_records, thread_sensitive=False)(
             team, config, fetcher_context, schema_id=inputs.schema_id
         )
-        result = await run_signal_pipeline(
-            team=team,
-            config=config,
-            records=fetched.records,
-            extra=inputs.properties_to_log,
-            source_config=source_config,
-        )
+        try:
+            result = await run_signal_pipeline(
+                team=team,
+                config=config,
+                records=fetched.records,
+                extra=inputs.properties_to_log,
+                source_config=source_config,
+            )
+        except Exception as error:
+            await database_sync_to_async(fail_fetch, thread_sensitive=False)(fetched, error)
+            raise
         await database_sync_to_async(complete_fetch, thread_sensitive=False)(fetched)
         return result
 
