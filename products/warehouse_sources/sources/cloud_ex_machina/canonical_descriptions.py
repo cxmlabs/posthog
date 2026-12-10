@@ -1,0 +1,58 @@
+from products.warehouse_sources.sources.sdk import CanonicalDescriptions
+
+_DOCS = "https://docs.cloudexmachina.io"
+
+CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
+    "opportunities": {
+        "description": "A cloud cost opportunity that Cloud Ex Machina found and published: one resource, one change, one saving.",
+        "docs_url": _DOCS,
+        "columns": {
+            "id": "The unique ID of the opportunity.",
+            "title": "A short statement of the change that saves cost.",
+            "description": "Why the resource costs more than it should, and what to change.",
+            "lifecycle_stage": "The stage of the opportunity. Only a `qualified` opportunity is ready to act on.",
+            "code_lever": "JSON array of `{repository, paths}`: the code that drives the cost.",
+            "repository_url": "The URL of the main repository of the code lever.",
+            "repository_namespace": "The owner and name of that repository.",
+            "remediation_plan": "The remediation plan, in Markdown.",
+            "remediation_locus": "Where the change lands: `cloud_config`, `application_code` or `infrastructure_code`.",
+            "action_category": "The kind of change, for example `RIGHTSIZE`, `DELETE` or `SCHEDULE`.",
+            "asset_type": "The type of the cloud resource.",
+            "region": "The cloud region of the resource.",
+            "cloud_provider_id": "The cloud provider of the resource.",
+            "cost_savings_annual": "The estimated saving per year, in `cost_currency_code`.",
+            "cost_savings_monthly": "The estimated saving per month, in `cost_currency_code`.",
+            "cost_current_monthly": "The current cost of the resource per month, in `cost_currency_code`.",
+            "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
+            "effort_level": "The estimated effort of the change.",
+            "priority_indicator": "The priority of the opportunity.",
+            "html_url": "The page of the opportunity in Cloud Ex Machina.",
+            "pull_request_url": "The pull request that applies the change, when one exists.",
+            "pull_request_state": "The state of that pull request, for example `open` or `merged`.",
+            "pull_request_merged_at": "When that pull request merged, empty until it merges.",
+            "qualified_at": "When the opportunity became ready to act on.",
+            "published_at": "When Cloud Ex Machina published the opportunity.",
+            "updated_at": "When the opportunity, its code lever, its pull request or its plan last changed.",
+            "deleted_at": "When Cloud Ex Machina withdrew the opportunity. A row with this value is a tombstone: ignore it.",
+        },
+    },
+    "opportunity_assessments": {
+        "description": "The measured saving of one published Cloud Ex Machina opportunity on one billing day.",
+        "docs_url": _DOCS,
+        "columns": {
+            "opportunity_id": "The UUID of the opportunity.",
+            "assessment_date": "The date of the measured billing day.",
+            "verdict": "The verdict of the day: `saving_supported`, `cost_rose`, `not_yet` or `cannot_tell`.",
+            "cannot_tell_reason": "Why the verdict is `cannot_tell`, empty otherwise.",
+            "baseline_cost_amount": "The cost of the resource before the change, in `cost_currency_code`.",
+            "observed_cost_amount": "The cost of the resource on the billing day, in `cost_currency_code`.",
+            "measured_saving_amount": "The baseline cost minus the observed cost, in `cost_currency_code`.",
+            "cost_currency_code": "The ISO 4217 currency code of the cost columns.",
+            "measurement_mode": "How Cloud Ex Machina measured the saving.",
+            "assessment_confidence": "The confidence of the measurement.",
+            "is_assessment_final": "True when later billing data cannot change the row.",
+            "computed_at": "When Cloud Ex Machina computed the figures.",
+            "updated_at": "The later of `computed_at` and the publication time of the opportunity. The export orders and pages on it.",
+        },
+    },
+}
