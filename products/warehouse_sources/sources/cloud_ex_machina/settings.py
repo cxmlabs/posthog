@@ -8,10 +8,14 @@ OPPORTUNITIES = "opportunities"
 # One row per published opportunity and measured billing day, sorted ascending on `updated_at`.
 OPPORTUNITY_ASSESSMENTS = "opportunity_assessments"
 
-# Table name to export path and primary keys.
-CLOUD_EX_MACHINA_ENDPOINTS: dict[str, tuple[str, list[str]]] = {
-    OPPORTUNITIES: ("/opportunities/export", ["id"]),
-    OPPORTUNITY_ASSESSMENTS: ("/opportunity-assessments/export", ["opportunity_id", "assessment_date"]),
+# Table name to export path, primary keys and a partition key that never changes once the row exists.
+CLOUD_EX_MACHINA_ENDPOINTS: dict[str, tuple[str, list[str], str]] = {
+    OPPORTUNITIES: ("/opportunities/export", ["id"], "published_at"),
+    OPPORTUNITY_ASSESSMENTS: (
+        "/opportunity-assessments/export",
+        ["opportunity_id", "assessment_date"],
+        "assessment_date",
+    ),
 }
 
 ENDPOINTS = tuple(CLOUD_EX_MACHINA_ENDPOINTS)

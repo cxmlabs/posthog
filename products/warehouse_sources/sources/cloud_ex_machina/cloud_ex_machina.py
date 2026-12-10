@@ -56,7 +56,7 @@ def cloud_ex_machina_source(
 ) -> SourceResponse:
     if endpoint not in CLOUD_EX_MACHINA_ENDPOINTS:
         raise ValueError(f"Unknown Cloud Ex Machina schema '{endpoint}'")
-    path, primary_keys = CLOUD_EX_MACHINA_ENDPOINTS[endpoint]
+    path, primary_keys, partition_key = CLOUD_EX_MACHINA_ENDPOINTS[endpoint]
 
     endpoint_config: Endpoint = {
         "path": path,
@@ -101,7 +101,17 @@ def cloud_ex_machina_source(
         resume_hook=save_checkpoint,
         initial_paginator_state={"cursor": resume.cursor} if resume else None,
     )
-    return SourceResponse(name=endpoint, items=lambda: resource, primary_keys=primary_keys, sort_mode="asc")
+    return SourceResponse(
+        name=endpoint,
+        items=lambda: resource,
+        primary_keys=primary_keys,
+        sort_mode="asc",
+        partition_count=1,
+        partition_size=1,
+        partition_mode="datetime",
+        partition_format="month",
+        partition_keys=[partition_key],
+    )
 
 
 def validate_credentials(config: CloudExMachinaSourceConfig) -> tuple[bool, str | None]:
