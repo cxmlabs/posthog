@@ -1473,6 +1473,7 @@ export const InboxOnboardingSetupModeEnumApi = {
  * * `aws_guardduty` - AWS GuardDuty
  * * `aws_inspector` - AWS Inspector
  * * `microsoft_defender_cloud_apps` - Microsoft Defender for Cloud Apps
+ * * `cloud_ex_machina` - Cloud ex Machina
  * * `clickup` - ClickUp
  * * `wrike` - Wrike
  * * `trello` - Trello
@@ -1636,6 +1637,7 @@ export const SignalSourceProductEnumApi = {
     AwsGuardduty: 'aws_guardduty',
     AwsInspector: 'aws_inspector',
     MicrosoftDefenderCloudApps: 'microsoft_defender_cloud_apps',
+    CloudExMachina: 'cloud_ex_machina',
     Clickup: 'clickup',
     Wrike: 'wrike',
     Trello: 'trello',
@@ -1850,6 +1852,7 @@ export interface InboxOnboardingSourceApi {
      * * `aws_guardduty` - AWS GuardDuty
      * * `aws_inspector` - AWS Inspector
      * * `microsoft_defender_cloud_apps` - Microsoft Defender for Cloud Apps
+     * * `cloud_ex_machina` - Cloud ex Machina
      * * `clickup` - ClickUp
      * * `wrike` - Wrike
      * * `trello` - Trello
@@ -5537,6 +5540,7 @@ export interface SignalReportLeaveReviewersApi {
  * * `aws_guardduty` - aws_guardduty
  * * `aws_inspector` - aws_inspector
  * * `microsoft_defender_cloud_apps` - microsoft_defender_cloud_apps
+ * * `cloud_ex_machina` - cloud_ex_machina
  * * `clickup` - clickup
  * * `wrike` - wrike
  * * `trello` - trello
@@ -5700,6 +5704,7 @@ export const SignalSourceProductApi = {
     AwsGuardduty: 'aws_guardduty',
     AwsInspector: 'aws_inspector',
     MicrosoftDefenderCloudApps: 'microsoft_defender_cloud_apps',
+    CloudExMachina: 'cloud_ex_machina',
     Clickup: 'clickup',
     Wrike: 'wrike',
     Trello: 'trello',
@@ -7281,6 +7286,29 @@ export interface GithubSecretScanningScannerFindingSignalExtraApi {
     repository: string | null
 }
 
+export interface CloudExMachinaCodeLeverLocationApi {
+    repository: string
+    paths: string[]
+}
+
+export interface CloudExMachinaScannerFindingSignalExtraApi {
+    repository_url: string | null
+    code_lever: CloudExMachinaCodeLeverLocationApi[]
+    html_url: string | null
+    pull_request_url: string | null
+    pull_request_state: string | null
+    remediation_locus: string | null
+    action_category: string | null
+    asset_type: string | null
+    region: string | null
+    cost_savings_annual: string | null
+    cost_savings_monthly: string | null
+    cost_current_monthly: string | null
+    cost_currency_code: string | null
+    effort_level: string | null
+    updated_at: string | null
+}
+
 export type NewrelicIssueSignalExtraKindEnumApi =
     (typeof NewrelicIssueSignalExtraKindEnumApi)[keyof typeof NewrelicIssueSignalExtraKindEnumApi]
 
@@ -7495,6 +7523,7 @@ export type SignalExtraApi =
     | GithubDependabotScannerFindingSignalExtraApi
     | GithubCodeScanningScannerFindingSignalExtraApi
     | GithubSecretScanningScannerFindingSignalExtraApi
+    | CloudExMachinaScannerFindingSignalExtraApi
     | NewrelicIssueSignalExtraApi
     | AmazonCloudwatchIncidentSignalExtraApi
     | LogicmonitorIncidentSignalExtraApi
@@ -7622,6 +7651,7 @@ export interface SignalNodeApi {
      * * `aws_guardduty` - aws_guardduty
      * * `aws_inspector` - aws_inspector
      * * `microsoft_defender_cloud_apps` - microsoft_defender_cloud_apps
+     * * `cloud_ex_machina` - cloud_ex_machina
      * * `clickup` - clickup
      * * `wrike` - wrike
      * * `trello` - trello
