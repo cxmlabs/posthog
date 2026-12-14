@@ -337,6 +337,23 @@ def _salesforce_instance_host(instance_url: str | None) -> str | None:
     return f"https://{host}"
 
 
+def _cloud_ex_machina_api_url(api_url: str | None) -> str | None:
+    # The token response names the tenant API the access token is for. Accept only an https
+    # host under .cloudexmachina.io, so a bad value can't make a sync send the token elsewhere.
+    if not api_url or not isinstance(api_url, str):
+        return None
+    try:
+        parsed = urlparse(api_url)
+        if parsed.scheme != "https" or parsed.port is not None or parsed.username or parsed.password:
+            return None
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return None
+    if not host.endswith(".cloudexmachina.io"):
+        return None
+    return f"https://{host}{parsed.path.rstrip('/')}"
+
+
 # Kinds authorized against Salesforce's OAuth server, so they share its quirks: the token
 # response often omits expires_in, and refresh/revoke must go to the org's own instance host
 # rather than the hardcoded login host (sandbox orgs reject the prod endpoints).
@@ -590,6 +607,11 @@ OAUTH_CLIENT_CREDENTIAL_KEYS: dict[str, _ClientCredentialKeys] = {
         client_secret="RESEND_APP_CLIENT_SECRET",
         not_configured="Resend app not configured",
     ),
+    "cloud-ex-machina": _ClientCredentialKeys(
+        client_id="CLOUD_EX_MACHINA_CLIENT_ID",
+        client_secret="CLOUD_EX_MACHINA_CLIENT_SECRET",
+        not_configured="Cloud ex Machina app not configured",
+    ),
 }
 
 # Legacy OAuth client credentials kept alive during an app or secret rotation. Refreshes fall back
@@ -633,8 +655,11 @@ class OauthIntegration:
         "stripe",
         "resend",
         "youtube-analytics",
+        "cloud-ex-machina",
     ]
     integration: model.Integration
+
+    cloud_ex_machina_api_url = staticmethod(_cloud_ex_machina_api_url)
 
     def __str__(self) -> str:
         return f"OauthIntegration(integration={self.integration.id}, kind={self.integration.kind}, team={self.integration.team_id})"
@@ -1093,6 +1118,17 @@ class OauthIntegration:
                 id_path="apple_ads_account_id",
                 name_path="apple_ads_account_name",
             )
+        elif kind == "cloud-ex-machina":
+            host = settings.CLOUD_EX_MACHINA_OAUTH_HOST.rstrip("/")
+            return OauthConfig(
+                authorize_url=f"{host}/v1/tenant/oauth/apps/authorize",
+                token_url=f"{host}/v1/tenant/oauth/apps/token",
+                token_revoke_url=f"{host}/v1/tenant/oauth/apps/revoke",
+                scope="opportunities:read",
+                pkce=True,
+                id_path="api_url",
+                name_path="api_url",
+            )
 
         raise NotImplementedError(f"Oauth config for kind {kind} not implemented")
 
@@ -1401,6 +1437,11 @@ class OauthIntegration:
 
         integration_id = common.dot_get(config, oauth_config.id_path)
 
+        if kind == "cloud-ex-machina" and (
+            not integration_id or _cloud_ex_machina_api_url(integration_id) != integration_id
+        ):
+            raise ValidationError("Cloud ex Machina returned an API URL outside cloudexmachina.io. Please try again.")
+
         # Bing Ads id_token is a JWT, extract user ID from it
         if kind == "bing-ads" and not integration_id:
             try:
@@ -1648,7 +1689,7 @@ class OauthIntegration:
                 revoke_url = f"{allowed_host}/services/oauth2/revoke"
 
         data = {"token": token}
-        if self.integration.kind == "resend":
+        if self.integration.kind in ("resend", "cloud-ex-machina"):
             # Resend registers PostHog as a confidential client (token_endpoint_auth_method=
             # client_secret_post) and requires client authentication on revocation. Without it
             # the endpoint rejects the request and the grant survives the disconnect. The hint

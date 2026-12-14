@@ -82,6 +82,10 @@ YOUTUBE_ANALYTICS_APP_CLIENT_SECRET = get_from_env("YOUTUBE_ANALYTICS_APP_CLIENT
 SOCIAL_AUTH_GOOGLE_OAUTH2_KEY = get_from_env("SOCIAL_AUTH_GOOGLE_OAUTH2_KEY", "")
 SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET = get_from_env("SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET", "")
 
+CLOUD_EX_MACHINA_OAUTH_HOST = get_from_env("CLOUD_EX_MACHINA_OAUTH_HOST", "https://auth.cloudexmachina.io")
+CLOUD_EX_MACHINA_CLIENT_ID = get_from_env("CLOUD_EX_MACHINA_CLIENT_ID", "")
+CLOUD_EX_MACHINA_CLIENT_SECRET = get_from_env("CLOUD_EX_MACHINA_CLIENT_SECRET", "")
+
 LINEAR_APP_CLIENT_ID = get_from_env("LINEAR_APP_CLIENT_ID", "")
 LINEAR_APP_CLIENT_SECRET = get_from_env("LINEAR_APP_CLIENT_SECRET", "")
 # The signing secret from the Linear App's webhook settings. Empty leaves `webhooks/linear` unconfigured.
