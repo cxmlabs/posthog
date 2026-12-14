@@ -1,8 +1,6 @@
-import re
 from datetime import UTC, date, datetime
 from typing import Any, Optional
 
-from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
 from products.warehouse_sources.sources.cloud_ex_machina.settings import CLOUD_EX_MACHINA_ENDPOINTS, EPOCH, PAGE_SIZE
 from products.warehouse_sources.sources.sdk import (
     Endpoint,
@@ -17,9 +15,6 @@ from products.warehouse_sources.sources.sdk import (
     validate_via_probe,
 )
 
-TENANT = re.compile(r"^[a-z0-9-]+$")
-ORGANIZATION_ID = re.compile(r"^[A-Za-z0-9_-]+$")
-API_KEY_HEADER = "X-API-Key"
 REQUEST_TIMEOUT_SECONDS = 60
 
 
@@ -37,16 +32,9 @@ def _iso(value: Any) -> str:
     return str(value)
 
 
-def api_url(config: CloudExMachinaSourceConfig) -> str:
-    tenant, organization_id = config.tenant.strip().lower(), config.organization_id.strip()
-    # The tenant becomes a host name, so it must not leave the Cloud ex Machina domain.
-    if not TENANT.match(tenant) or not ORGANIZATION_ID.match(organization_id):
-        raise ValueError("The Cloud ex Machina tenant or organization ID is not valid")
-    return f"https://api.{tenant}.cloudexmachina.io/v1/{organization_id}/acxm"
-
-
 def cloud_ex_machina_source(
-    config: CloudExMachinaSourceConfig,
+    access_token: str,
+    api_url: str,
     endpoint: str,
     team_id: int,
     job_id: str,
@@ -74,9 +62,9 @@ def cloud_ex_machina_source(
     resource_config: EndpointResource = {"name": endpoint, "endpoint": endpoint_config}
     rest_config: RESTAPIConfig = {
         "client": {
-            "base_url": api_url(config),
+            "base_url": f"{api_url}/acxm",
             "headers": {"Accept": "application/json"},
-            "auth": {"type": "api_key", "name": API_KEY_HEADER, "api_key": config.api_key, "location": "header"},
+            "auth": {"type": "bearer", "token": access_token},
             "paginator": JSONResponseCursorPaginator(
                 cursor_path="next_cursor", cursor_param="cursor", raise_on_repeated_cursor=True
             ),
@@ -114,27 +102,19 @@ def cloud_ex_machina_source(
     )
 
 
-def validate_credentials(config: CloudExMachinaSourceConfig) -> tuple[bool, str | None]:
-    try:
-        base_url = api_url(config)
-    except ValueError:
-        return False, "Enter the tenant and the organization ID from your Cloud ex Machina page address."
+def validate_credentials(access_token: str, api_url: str) -> tuple[bool, str | None]:
     _ok, status = validate_via_probe(
-        lambda: make_tracked_session(redact_values=(config.api_key,), allow_redirects=False, capture=False),
-        f"{base_url}/opportunities/export?limit=1",
-        headers={API_KEY_HEADER: config.api_key, "Accept": "application/json"},
-        # The key rides in a custom header, which requests does not strip on a redirect.
+        lambda: make_tracked_session(redact_values=(access_token,), allow_redirects=False, capture=False),
+        f"{api_url}/acxm/opportunities/export?limit=1",
+        headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         allow_redirects=False,
     )
     if status == 200:
         return True, None
     if status in (401, 403):
-        return (
-            False,
-            "Cloud ex Machina didn't accept this API key. Create a new key in Cloud ex Machina, then try again.",
-        )
+        return False, "Cloud ex Machina didn't accept this connection. Please reconnect your Cloud ex Machina account."
     if status == 404:
-        return False, "Cloud ex Machina doesn't know this tenant or organization ID. Check both, then try again."
+        return False, "Cloud ex Machina doesn't know this organization. Please reconnect your Cloud ex Machina account."
     if status is None:
-        return False, "Couldn't reach the Cloud ex Machina API. Check the tenant, then try again in a few minutes."
+        return False, "Couldn't reach the Cloud ex Machina API. Try again in a few minutes."
     return False, f"The Cloud ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from unittest.mock import MagicMock, patch
 
 from requests import ConnectionError
 
@@ -10,9 +11,21 @@ from products.warehouse_sources.sources.cloud_ex_machina.cloud_ex_machina import
 from products.warehouse_sources.sources.cloud_ex_machina.source import CloudExMachinaSource
 from products.warehouse_sources.sources.sdk.testing import ScriptedResponse, SourceDriver, always, scripted_network
 
+API_URL = "https://api.acme.cloudexmachina.io/v1/acme-prod"
 
-def _config(tenant: str = "acme") -> CloudExMachinaSourceConfig:
-    return CloudExMachinaSourceConfig(api_key="cxm_test", organization_id="acme-prod", tenant=tenant)
+
+def _config() -> CloudExMachinaSourceConfig:
+    return CloudExMachinaSourceConfig(cloud_ex_machina_integration_id=7)
+
+
+@pytest.fixture(autouse=True)
+def api_url(request: pytest.FixtureRequest):
+    url = getattr(request, "param", API_URL)
+    integration = MagicMock(
+        kind="cloud-ex-machina", config={"api_url": url}, sensitive_config={"access_token": "at"}, access_token="at"
+    )
+    with patch.object(CloudExMachinaSource, "get_oauth_integration", return_value=integration):
+        yield url
 
 
 def _page(row_id: str, next_cursor: str | None) -> ScriptedResponse:
@@ -41,7 +54,7 @@ class TestCloudExMachinaTransport:
         assert result.raised is None
         assert [row["id"] for row in result.rows] == ["a", "b"]
         assert result.urls[0].startswith("https://api.acme.cloudexmachina.io/v1/acme-prod/acxm/opportunities/export?")
-        assert result.requests[0].headers["x-api-key"] == "cxm_test"
+        assert result.requests[0].headers["authorization"] == "Bearer at"
         assert result.params("limit") == ["200", "200"]
         assert result.params("cursor") == [None, "c1"]
         assert result.params("updated_after") == [watermark, watermark]
@@ -64,7 +77,7 @@ class TestCloudExMachinaTransport:
             ([_page("a", "c1"), _page("a", "c1")], "repeated cursor"),
             ([ScriptedResponse(status=401, json={"detail": "Invalid token."})], "401"),
         ],
-        ids=["repeated_cursor", "rejected_api_key"],
+        ids=["repeated_cursor", "rejected_token"],
     )
     def test_fails_fast(self, script: list[ScriptedResponse], error_part: str) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run("opportunities", script)
@@ -74,24 +87,27 @@ class TestCloudExMachinaTransport:
 
 class TestCloudExMachinaCredentials:
     @pytest.mark.parametrize(
-        "tenant, answer, valid, message_part",
+        "api_url, answer, valid, message_part",
         [
-            ("acme", ScriptedResponse(status=200, json={"results": []}), True, None),
-            ("acme", ScriptedResponse(status=401, json={"detail": "Invalid token."}), False, "API key"),
-            ("acme", ScriptedResponse(status=404, json={"detail": "Not found."}), False, "tenant or organization ID"),
-            ("acme", ConnectionError("unreachable"), False, "Couldn't reach"),
-            ("evil.com/x", ScriptedResponse(status=200, json={"results": []}), False, "tenant"),
+            (API_URL, ScriptedResponse(status=200, json={"results": []}), True, None),
+            (API_URL, ScriptedResponse(status=401, json={"detail": "Invalid token."}), False, "reconnect"),
+            (API_URL, ScriptedResponse(status=404, json={"detail": "Not found."}), False, "organization"),
+            (API_URL, ConnectionError("unreachable"), False, "Couldn't reach"),
+            ("https://api.example.com/v1/acme-prod", ScriptedResponse(status=200, json={}), False, "API URL"),
         ],
-        ids=["accepted", "rejected_key", "unknown_tenant", "unreachable", "tenant_outside_the_api_domain"],
+        ids=["accepted", "rejected_token", "unknown_organization", "unreachable", "api_url_outside_the_api_domain"],
+        indirect=["api_url"],
     )
     def test_probe_maps_the_answer_and_captures_no_sample(
-        self, tenant: str, answer: Any, valid: bool, message_part: str | None
+        self, api_url: str, answer: Any, valid: bool, message_part: str | None
     ) -> None:
         with scripted_network(always(answer)) as network:
-            ok, message = CloudExMachinaSource().validate_credentials(_config(tenant), team_id=1)
+            ok, message = CloudExMachinaSource().validate_credentials(_config(), team_id=1)
 
         assert ok is valid
         assert message_part is None or (message is not None and message_part in message)
         assert all(options.get("capture", True) is False for options in network.session_options)
-        if tenant != "acme":
+        if api_url != API_URL:
             assert network.requests_log == []
+        else:
+            assert all(r.headers["authorization"] == "Bearer at" for r in network.requests_log)

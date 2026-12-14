@@ -12,12 +12,13 @@ from products.warehouse_sources.sources.sdk import (
     CanonicalDescriptions,
     DataWarehouseSourceCategory,
     FieldType,
+    OauthIntegration,
+    OAuthMixin,
     ReleaseStatus,
     ResumableSource,
     ResumableSourceManager,
     SourceConfig,
-    SourceFieldInputConfig,
-    SourceFieldInputConfigType,
+    SourceFieldOauthConfig,
     SourceInputs,
     SourceKey,
     SourceRegistry,
@@ -28,10 +29,11 @@ from products.warehouse_sources.sources.sdk import (
 )
 
 SOURCE_KEY = "CloudExMachina"
+API_URL_REFUSED = "Cloud ex Machina API URL refused"
 
 
 @SourceRegistry.register
-class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMachinaResumeConfig]):
+class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMachinaResumeConfig], OAuthMixin):
     codebase_detection = NOT_DETECTABLE
     api_docs_url = "https://docs.cloudexmachina.io"
     lists_tables_without_credentials = True  # static endpoint catalog, safe for public docs
@@ -41,11 +43,6 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
         return source_key(SOURCE_KEY)
 
     @property
-    def connection_host_fields(self) -> list[str]:
-        # `tenant` names the host that receives the stored API key; retargeting it must re-require the key.
-        return ["tenant"]
-
-    @property
     def get_source_config(self) -> SourceConfig:
         return SourceConfig(
             name=self.source_type,
@@ -53,9 +50,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             keywords=["cxm", "finops", "cloud cost"],
             label="Cloud ex Machina",
             releaseStatus=ReleaseStatus.BETA,
-            caption="""Enter your Cloud ex Machina tenant, organization ID and API key to pull your published cloud cost opportunities into the PostHog Data warehouse.
-
-Your Cloud ex Machina page address holds the tenant and the organization ID: `https://<tenant>.cloudexmachina.io/<organization ID>/...`.
+            caption="""Connect your Cloud ex Machina organization to pull your published cloud cost opportunities into the PostHog Data warehouse.
 
 The `opportunities` table holds one row per opportunity: the resource, the savings, the effort and, when known, the code that drives the cost. The `opportunity_assessments` table holds one row per opportunity and billing day.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
@@ -63,29 +58,12 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
             fields=cast(
                 list[FieldType],
                 [
-                    SourceFieldInputConfig(
-                        name="tenant",
-                        label="Tenant",
-                        type=SourceFieldInputConfigType.TEXT,
+                    SourceFieldOauthConfig(
+                        name="cloud_ex_machina_integration_id",
+                        label="Cloud ex Machina organization",
                         required=True,
-                        placeholder="acme",
-                        secret=False,
-                    ),
-                    SourceFieldInputConfig(
-                        name="organization_id",
-                        label="Organization ID",
-                        type=SourceFieldInputConfigType.TEXT,
-                        required=True,
-                        placeholder="acme-prod",
-                        secret=False,
-                    ),
-                    SourceFieldInputConfig(
-                        name="api_key",
-                        label="API key",
-                        type=SourceFieldInputConfigType.PASSWORD,
-                        required=True,
-                        placeholder="cxm_...",
-                        secret=True,
+                        kind="cloud-ex-machina",
+                        requiredScopes="opportunities:read",
                     ),
                 ],
             ),
@@ -93,14 +71,10 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
 
     def get_non_retryable_errors(self) -> dict[str, str | None]:
         return {
-            "401 Client Error: Unauthorized": (
-                "Cloud ex Machina didn't accept your API key. Create a new key in Cloud ex Machina, "
-                "then reconnect the source."
-            ),
-            "403 Client Error: Forbidden": (
-                "Your Cloud ex Machina API key can't read opportunities. Create a key with read access in "
-                "Cloud ex Machina, then reconnect the source."
-            ),
+            "401 Client Error: Unauthorized": "Cloud ex Machina didn't accept the connection. Please reconnect your Cloud ex Machina account.",
+            "403 Client Error: Forbidden": "Your Cloud ex Machina connection can't read opportunities. Please reconnect your Cloud ex Machina account.",
+            "Integration not found": "The linked Cloud ex Machina integration no longer exists. Please reconnect your Cloud ex Machina account.",
+            API_URL_REFUSED: "Cloud ex Machina gave an API URL outside cloudexmachina.io. Please reconnect your Cloud ex Machina account.",
         }
 
     def get_canonical_descriptions(self) -> CanonicalDescriptions:
@@ -119,6 +93,19 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
     ) -> list[SourceSchema]:
         return build_endpoint_schemas(ENDPOINTS, INCREMENTAL_FIELDS, names)
 
+    def _get_access_token_and_api_url(self, config: CloudExMachinaSourceConfig, team_id: int) -> tuple[str, str]:
+        integration = self.get_oauth_integration(config.cloud_ex_machina_integration_id, team_id)
+        # Check the stored api_url before each use, so a bad value can't send the token off the CxM domain.
+        api_url = OauthIntegration.cloud_ex_machina_api_url(integration.config.get("api_url"))
+        if not api_url:
+            raise ValueError(API_URL_REFUSED)
+        oauth_integration = OauthIntegration(integration)
+        if oauth_integration.access_token_expired():
+            integration = oauth_integration.refresh_access_token()
+        if not integration.access_token:
+            raise ValueError("Cloud ex Machina access token not found")
+        return integration.access_token, api_url
+
     def validate_credentials(
         self,
         config: CloudExMachinaSourceConfig,
@@ -126,7 +113,16 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         schema_name: Optional[str] = None,
         api_version: str | None = None,
     ) -> tuple[bool, str | None]:
-        return validate_cloud_ex_machina_credentials(config)
+        try:
+            access_token, api_url = self._get_access_token_and_api_url(config, team_id)
+        except ValueError as e:
+            if str(e) == API_URL_REFUSED:
+                return (
+                    False,
+                    "Cloud ex Machina gave an API URL outside cloudexmachina.io. Please reconnect your account.",
+                )
+            return False, str(e)
+        return validate_cloud_ex_machina_credentials(access_token, api_url)
 
     def get_resumable_source_manager(self, inputs: SourceInputs) -> ResumableSourceManager[CloudExMachinaResumeConfig]:
         return ResumableSourceManager[CloudExMachinaResumeConfig](inputs, CloudExMachinaResumeConfig)
@@ -137,8 +133,10 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         resumable_source_manager: ResumableSourceManager[CloudExMachinaResumeConfig],
         inputs: SourceInputs,
     ) -> SourceResponse:
+        access_token, api_url = self._get_access_token_and_api_url(config, inputs.team_id)
         return cloud_ex_machina_source(
-            config=config,
+            access_token=access_token,
+            api_url=api_url,
             endpoint=inputs.schema_name,
             team_id=inputs.team_id,
             job_id=inputs.job_id,

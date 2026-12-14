@@ -6,6 +6,4 @@ from products.warehouse_sources.sources.sdk import config
 
 @config.config
 class CloudExMachinaSourceConfig(config.Config):
-    tenant: str
-    organization_id: str
-    api_key: str
+    cloud_ex_machina_integration_id: int = config.value(converter=config.str_to_int)

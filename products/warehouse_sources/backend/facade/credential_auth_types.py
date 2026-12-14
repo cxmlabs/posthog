@@ -292,7 +292,7 @@ CREDENTIAL_AUTH_TYPES: Mapping[str, str] = {
     "clockify": "token",
     "clockodo": "credentials",
     "close": "token",
-    "cloud-ex-machina": "credentials",
+    "cloud-ex-machina": "oauth",
     "cloudability": "credentials",
     "cloudbeds": "credentials",
     "cloudflare": "token",
