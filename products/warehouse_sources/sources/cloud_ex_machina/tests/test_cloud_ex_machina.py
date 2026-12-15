@@ -51,10 +51,13 @@ def _integration(access_token: str | None = "at", *, seconds_left: int = 3600, *
     )
 
 
-def _page(row_id: str, next_cursor: str | None) -> ScriptedResponse:
-    return ScriptedResponse(
-        json={"results": [{"id": row_id, "updated_at": "2026-11-05T00:00:00Z"}], "next_cursor": next_cursor}
-    )
+def _page(row_id: str, next_cursor: str | None, **columns: Any) -> ScriptedResponse:
+    row = {"id": row_id, "updated_at": "2026-11-05T00:00:00Z", **columns}
+    return ScriptedResponse(json={"results": [row], "next_cursor": next_cursor})
+
+
+def _assessment_page(assessment_date: str, next_cursor: str | None) -> ScriptedResponse:
+    return _page("a", next_cursor, opportunity_id="a", assessment_date=assessment_date)
 
 
 class TestCloudExMachinaTransport:
@@ -94,6 +97,7 @@ class TestCloudExMachinaTransport:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
             "opportunities",
             [_page("b", "c2"), _page("c", None)],
+            should_use_incremental_field=True,
             resume_state=CloudExMachinaResumeConfig(cursor="c1"),
         )
 
@@ -102,17 +106,58 @@ class TestCloudExMachinaTransport:
         assert CloudExMachinaResumeConfig(cursor="c2") in result.committed_states
 
     @pytest.mark.parametrize(
-        "script, error_part",
+        "table, script, primary_keys, expected",
         [
-            ([_page("a", "c1"), _page("a", "c1")], "repeated cursor"),
-            ([ScriptedResponse(status=401, json={"detail": "Invalid token."})], "401"),
+            (
+                "opportunities",
+                [_page("a", "c2"), _page("b", "c3"), _page("a", None)],
+                ["id"],
+                [("a",), ("b",)],
+            ),
+            (
+                "opportunity_assessments",
+                [
+                    _assessment_page("2026-11-01", "c2"),
+                    _assessment_page("2026-11-02", "c3"),
+                    _assessment_page("2026-11-01", None),
+                ],
+                ["opportunity_id", "assessment_date"],
+                [("a", "2026-11-01"), ("a", "2026-11-02")],
+            ),
         ],
-        ids=["repeated_cursor", "rejected_token"],
+        ids=["opportunities", "opportunity_assessments"],
     )
-    def test_fails_fast(self, script: list[ScriptedResponse], error_part: str) -> None:
-        result = SourceDriver(CloudExMachinaSource(), _config()).run("opportunities", script)
+    def test_full_refresh_starts_over_and_keeps_one_row_per_primary_key(
+        self, table: str, script: list[ScriptedResponse], primary_keys: list[str], expected: list[tuple[str, ...]]
+    ) -> None:
+        result = SourceDriver(CloudExMachinaSource(), _config()).run(
+            table, script, resume_state=CloudExMachinaResumeConfig(cursor="c1")
+        )
+
+        assert result.raised is None
+        assert [tuple(row[key] for key in primary_keys) for row in result.rows] == expected
+        assert result.params("cursor") == [None, "c2", "c3"]
+        assert result.saved_states == []
+
+    @pytest.mark.parametrize(
+        "script, error_part, user_message_part",
+        [
+            ([_page("a", "c1"), _page("a", "c1")], "repeated cursor", None),
+            ([ScriptedResponse(status=401, json={"detail": "Invalid token."})], "401", "reconnect"),
+            ([ScriptedResponse(status=404, json={"detail": "Not found."})], "404", "organization"),
+        ],
+        ids=["repeated_cursor", "rejected_token", "unknown_organization"],
+    )
+    def test_fails_fast(self, script: list[ScriptedResponse], error_part: str, user_message_part: str | None) -> None:
+        source = CloudExMachinaSource()
+        result = SourceDriver(source, _config()).run("opportunities", script)
 
         assert error_part in str(result.raised)
+        messages = [text for key, text in source.get_non_retryable_errors().items() if key in str(result.raised)]
+        if user_message_part is None:
+            assert messages == []
+        else:
+            assert any(user_message_part in (text or "") for text in messages)
 
     def test_unknown_table_fails_before_any_request(self) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run("unknown", [])
@@ -132,7 +177,9 @@ class TestCloudExMachinaTables:
     def test_partitions_only_on_a_date_that_never_changes(
         self, table: str, partition_mode: str | None, partition_keys: list[str] | None
     ) -> None:
-        response = SourceDriver(CloudExMachinaSource(), _config()).run(table, [_page("a", None)]).response
+        response = (
+            SourceDriver(CloudExMachinaSource(), _config()).run(table, [_assessment_page("2026-11-01", None)]).response
+        )
 
         assert response is not None
         assert (response.partition_mode, response.partition_keys) == (partition_mode, partition_keys)

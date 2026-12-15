@@ -84,7 +84,9 @@ def cloud_ex_machina_source(
         },
         "resources": [resource_config],
     }
-    resume = resumable_source_manager.load_state() if resumable_source_manager.can_resume() else None
+    resume = None
+    if should_use_incremental_field and resumable_source_manager.can_resume():
+        resume = resumable_source_manager.load_state()
 
     def save_checkpoint(state: Optional[dict[str, Any]]) -> None:
         if state and state.get("cursor"):
@@ -95,9 +97,23 @@ def cloud_ex_machina_source(
         team_id,
         job_id,
         db_incremental_field_last_value if should_use_incremental_field else None,
-        resume_hook=save_checkpoint,
+        resume_hook=save_checkpoint if should_use_incremental_field else None,
         initial_paginator_state={"cursor": resume.cursor} if resume else None,
     )
+    if not should_use_incremental_field:
+        # A row that changes during the walk moves past the cursor, so a later page returns it again.
+        # Only incremental writes merge on the primary key, so a full refresh would store both rows.
+        # A resumed run would not know the rows it already read, so a full refresh always starts over.
+        seen: set[tuple[Any, ...]] = set()
+
+        def first_sighting(row: dict[str, Any]) -> bool:
+            key = tuple(row[column] for column in primary_keys)
+            if key in seen:
+                return False
+            seen.add(key)
+            return True
+
+        resource.add_filter(first_sighting)
     return SourceResponse(
         name=endpoint,
         items=lambda: resource,

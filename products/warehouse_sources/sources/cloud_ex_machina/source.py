@@ -84,6 +84,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         return {
             "401 Client Error: Unauthorized": "Cloud ex Machina didn't accept the connection. Please reconnect your Cloud ex Machina account.",
             "403 Client Error: Forbidden": "Your Cloud ex Machina connection can't read opportunities. Please reconnect your Cloud ex Machina account.",
+            "404 Client Error: Not Found": "Cloud ex Machina doesn't know this organization. Please reconnect your Cloud ex Machina account.",
             "Integration not found": "The linked Cloud ex Machina integration no longer exists. Please reconnect your Cloud ex Machina account.",
             API_URL_REFUSED: "Your Cloud ex Machina connection has no valid API URL. Please reconnect your Cloud ex Machina account.",
             RECONNECT_REQUIRED: "Your Cloud ex Machina connection no longer works. Please reconnect your Cloud ex Machina account.",
@@ -108,7 +109,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
 
     def _get_api_access(self, config: CloudExMachinaSourceConfig, team_id: int) -> _ApiAccess:
         integration = self.get_oauth_integration(config.cloud_ex_machina_integration_id, team_id)
-        # Check the stored api_url before each use, so a bad value can't send the token off the CxM domain.
+        # Check the stored api_url before each use, so a bad value can't send the token off the Cloud ex Machina domain.
         api_url = OauthIntegration.cloud_ex_machina_api_url(integration.config.get("api_url"))
         if not api_url:
             raise ValueError(API_URL_REFUSED)

@@ -40,7 +40,8 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
                 "The monthly saving that window measured, in USD: negative when the cost rose, empty without a figure."
             ),
             "assessment_reading_verdict": (
-                "The verdict of the current reading over the latest billing days, final or not, with the same four values."
+                "The verdict of the current reading over the latest billing days, final or not: "
+                "`saving_supported`, `cost_rose`, `not_yet` or `cannot_tell`."
             ),
             "assessment_first_compared_day": "The first billing day that the current reading compares, empty before any day compares.",
             "assessment_compared_days": "The number of billing days that the current reading compares, empty before any day compares.",
