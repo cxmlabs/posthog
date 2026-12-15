@@ -608,8 +608,8 @@ OAUTH_CLIENT_CREDENTIAL_KEYS: dict[str, _ClientCredentialKeys] = {
         not_configured="Resend app not configured",
     ),
     "cloud-ex-machina": _ClientCredentialKeys(
-        client_id="CLOUD_EX_MACHINA_CLIENT_ID",
-        client_secret="CLOUD_EX_MACHINA_CLIENT_SECRET",
+        client_id="CLOUD_EX_MACHINA_APP_CLIENT_ID",
+        client_secret="CLOUD_EX_MACHINA_APP_CLIENT_SECRET",
         not_configured="Cloud ex Machina app not configured",
     ),
 }

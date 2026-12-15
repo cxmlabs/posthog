@@ -1949,7 +1949,9 @@ class TestResendIntegrationModel(BaseTest):
         assert sent["token_type_hint"] == "refresh_token"
 
 
-@override_settings(CLOUD_EX_MACHINA_CLIENT_ID="cxm-client-id", CLOUD_EX_MACHINA_CLIENT_SECRET="cxm-client-secret")
+@override_settings(
+    CLOUD_EX_MACHINA_APP_CLIENT_ID="cxm-client-id", CLOUD_EX_MACHINA_APP_CLIENT_SECRET="cxm-client-secret"
+)
 class TestCloudExMachinaIntegrationModel(BaseTest):
     @parameterized.expand(
         [
