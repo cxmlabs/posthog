@@ -1,3 +1,4 @@
+from dataclasses import field
 from datetime import timedelta
 from typing import Optional, cast
 
@@ -26,6 +27,7 @@ from products.warehouse_sources.sources.sdk import (
     SourceResponse,
     SourceSchema,
     build_endpoint_schemas,
+    frozen,
     refresh_backoff_active,
     source_key,
 )
@@ -33,6 +35,12 @@ from products.warehouse_sources.sources.sdk import (
 SOURCE_KEY = "CloudExMachina"
 API_URL_REFUSED = "Cloud ex Machina API URL refused"
 RECONNECT_REQUIRED = "Cloud ex Machina connection has no usable access token"
+
+
+@frozen
+class _ApiAccess:
+    access_token: str = field(repr=False)
+    api_url: str
 
 
 @SourceRegistry.register
@@ -98,7 +106,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         # Both tables restate existing rows, so append mode would keep every old version of a row.
         return build_endpoint_schemas(ENDPOINTS, INCREMENTAL_FIELDS, names, merge_only=ENDPOINTS)
 
-    def _get_access_token_and_api_url(self, config: CloudExMachinaSourceConfig, team_id: int) -> tuple[str, str]:
+    def _get_api_access(self, config: CloudExMachinaSourceConfig, team_id: int) -> _ApiAccess:
         integration = self.get_oauth_integration(config.cloud_ex_machina_integration_id, team_id)
         # Check the stored api_url before each use, so a bad value can't send the token off the CxM domain.
         api_url = OauthIntegration.cloud_ex_machina_api_url(integration.config.get("api_url"))
@@ -113,7 +121,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         # The refresh runs at half of the token's life, so after a failure the stored token can still work.
         if oauth_integration.access_token_expired(time_threshold=timedelta(seconds=60)):
             raise ValueError("Couldn't refresh the Cloud ex Machina access token. Please try again in a few minutes.")
-        return integration.access_token, api_url
+        return _ApiAccess(access_token=integration.access_token, api_url=api_url)
 
     def validate_credentials(
         self,
@@ -123,14 +131,14 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         api_version: str | None = None,
     ) -> tuple[bool, str | None]:
         try:
-            access_token, api_url = self._get_access_token_and_api_url(config, team_id)
+            access = self._get_api_access(config, team_id)
         except ValueError as e:
             raw = str(e)
             for pattern, friendly in self.get_non_retryable_errors().items():
                 if friendly and pattern in raw:
                     return False, friendly
             return False, raw
-        return validate_cloud_ex_machina_credentials(access_token, api_url)
+        return validate_cloud_ex_machina_credentials(access.access_token, access.api_url)
 
     def get_resumable_source_manager(self, inputs: SourceInputs) -> ResumableSourceManager[CloudExMachinaResumeConfig]:
         return ResumableSourceManager[CloudExMachinaResumeConfig](inputs, CloudExMachinaResumeConfig)
@@ -141,11 +149,11 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         resumable_source_manager: ResumableSourceManager[CloudExMachinaResumeConfig],
         inputs: SourceInputs,
     ) -> SourceResponse:
-        access_token, api_url = self._get_access_token_and_api_url(config, inputs.team_id)
+        access = self._get_api_access(config, inputs.team_id)
         return cloud_ex_machina_source(
-            access_token=access_token,
-            get_access_token=lambda: self._get_access_token_and_api_url(config, inputs.team_id)[0],
-            api_url=api_url,
+            access_token=access.access_token,
+            get_access_token=lambda: self._get_api_access(config, inputs.team_id).access_token,
+            api_url=access.api_url,
             endpoint=inputs.schema_name,
             team_id=inputs.team_id,
             job_id=inputs.job_id,

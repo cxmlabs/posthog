@@ -219,10 +219,18 @@ class TestCloudExMachinaCredentials:
             (API_URL, ScriptedResponse(status=200, json={"results": []}), True, None),
             (API_URL, ScriptedResponse(status=401, json={"detail": "Invalid token."}), False, "reconnect"),
             (API_URL, ScriptedResponse(status=404, json={"detail": "Not found."}), False, "organization"),
+            (API_URL, ScriptedResponse(status=503), False, "Couldn't reach"),
             (API_URL, ConnectionError("unreachable"), False, "Couldn't reach"),
             ("https://api.example.com/v1/acme-prod", ScriptedResponse(status=200, json={}), False, "API URL"),
         ],
-        ids=["accepted", "rejected_token", "unknown_organization", "unreachable", "api_url_outside_the_api_domain"],
+        ids=[
+            "accepted",
+            "rejected_token",
+            "unknown_organization",
+            "server_error",
+            "unreachable",
+            "api_url_outside_the_api_domain",
+        ],
         indirect=["api_url"],
     )
     def test_probe_maps_the_answer_and_captures_no_sample(

@@ -15,8 +15,10 @@ from products.warehouse_sources.sources.sdk import (
     format_datetime,
     frozen,
     make_tracked_session,
+    probe_status_message,
     rest_api_resource,
     schema_for_resource,
+    unreachable_vendor_message,
     validate_via_probe,
 )
 
@@ -123,5 +125,7 @@ def validate_credentials(access_token: str, api_url: str) -> tuple[bool, str | N
     if status == 404:
         return False, "Cloud ex Machina doesn't know this organization. Please reconnect your Cloud ex Machina account."
     if status is None:
-        return False, "Couldn't reach the Cloud ex Machina API. Try again in a few minutes."
-    return False, f"The Cloud ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."
+        return False, unreachable_vendor_message("Cloud ex Machina")
+    return False, probe_status_message("Cloud ex Machina", status) or (
+        f"The Cloud ex Machina API returned an unexpected status code ({status}). Try again in a few minutes."
+    )
