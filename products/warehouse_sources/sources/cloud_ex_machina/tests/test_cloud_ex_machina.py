@@ -138,9 +138,12 @@ class TestCloudExMachinaAccessToken:
         self, access_token: str | None, token_state: dict[str, Any], error_part: str | None, asks_to_reconnect: bool
     ) -> None:
         integration = _integration(access_token, **token_state)
+        refreshes: list[str] = []
 
         def fail_refresh(oauth: OauthIntegration) -> Any:
+            refreshes.append("failed")
             oauth.integration.errors = ERROR_TOKEN_REFRESH_FAILED
+            oauth.integration.config["refresh_next_attempt_at"] = int(time.time()) + 3600
             return oauth.integration
 
         source = CloudExMachinaSource()
@@ -148,12 +151,13 @@ class TestCloudExMachinaAccessToken:
             patch.object(CloudExMachinaSource, "get_oauth_integration", return_value=integration),
             patch.object(OauthIntegration, "refresh_access_token", fail_refresh),
         ):
-            result = SourceDriver(source, _config()).run("opportunities", [_page("a", None)])
+            result = SourceDriver(source, _config()).run("opportunities", [_page("a", "c1"), _page("b", None)])
             _ok, message = source.validate_credentials(_config(), team_id=1) if error_part else (True, None)
 
         if error_part is None:
             assert result.raised is None
-            assert result.requests[0].headers["authorization"] == "Bearer at"
+            assert [request.headers["authorization"] for request in result.requests] == ["Bearer at", "Bearer at"]
+            assert refreshes == ["failed"]
         else:
             assert error_part in str(result.raised)
             assert result.requests == []
@@ -162,6 +166,15 @@ class TestCloudExMachinaAccessToken:
 
 
 class TestCloudExMachinaCredentials:
+    def test_deleted_integration_asks_to_reconnect(self) -> None:
+        with patch.object(
+            CloudExMachinaSource, "get_oauth_integration", side_effect=ValueError("Integration not found: 7")
+        ):
+            ok, message = CloudExMachinaSource().validate_credentials(_config(), team_id=1)
+
+        assert ok is False
+        assert message is not None and "reconnect" in message
+
     @pytest.mark.parametrize(
         "api_url, answer, valid, message_part",
         [

@@ -9,7 +9,6 @@ from products.warehouse_sources.sources.cloud_ex_machina.cloud_ex_machina import
 )
 from products.warehouse_sources.sources.cloud_ex_machina.settings import ENDPOINTS, INCREMENTAL_FIELDS
 from products.warehouse_sources.sources.sdk import (
-    ERROR_TOKEN_REFRESH_FAILED,
     NOT_DETECTABLE,
     CanonicalDescriptions,
     DataWarehouseSourceCategory,
@@ -27,6 +26,7 @@ from products.warehouse_sources.sources.sdk import (
     SourceResponse,
     SourceSchema,
     build_endpoint_schemas,
+    refresh_backoff_active,
     source_key,
 )
 
@@ -77,7 +77,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
             "401 Client Error: Unauthorized": "Cloud ex Machina didn't accept the connection. Please reconnect your Cloud ex Machina account.",
             "403 Client Error: Forbidden": "Your Cloud ex Machina connection can't read opportunities. Please reconnect your Cloud ex Machina account.",
             "Integration not found": "The linked Cloud ex Machina integration no longer exists. Please reconnect your Cloud ex Machina account.",
-            API_URL_REFUSED: "Cloud ex Machina gave an API URL outside cloudexmachina.io. Please reconnect your Cloud ex Machina account.",
+            API_URL_REFUSED: "Your Cloud ex Machina connection has no valid API URL. Please reconnect your Cloud ex Machina account.",
             RECONNECT_REQUIRED: "Your Cloud ex Machina connection no longer works. Please reconnect your Cloud ex Machina account.",
         }
 
@@ -104,18 +104,14 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         if not api_url:
             raise ValueError(API_URL_REFUSED)
         oauth_integration = OauthIntegration(integration)
-        if oauth_integration.access_token_expired():
+        # This runs for each page, so the backoff stops a failed refresh from repeating on every page.
+        if not refresh_backoff_active(integration) and oauth_integration.access_token_expired():
             integration = oauth_integration.refresh_access_token()
-            if integration.errors == ERROR_TOKEN_REFRESH_FAILED:
-                if integration.config.get("refresh_terminal"):
-                    raise ValueError(RECONNECT_REQUIRED)
-                # The refresh runs at half of the token's life, so after a failure the stored token can still work.
-                if oauth_integration.access_token_expired(time_threshold=timedelta(seconds=60)):
-                    raise ValueError(
-                        "Couldn't refresh the Cloud ex Machina access token. Please try again in a few minutes."
-                    )
-        if not integration.access_token:
+        if integration.config.get("refresh_terminal") or not integration.access_token:
             raise ValueError(RECONNECT_REQUIRED)
+        # The refresh runs at half of the token's life, so after a failure the stored token can still work.
+        if oauth_integration.access_token_expired(time_threshold=timedelta(seconds=60)):
+            raise ValueError("Couldn't refresh the Cloud ex Machina access token. Please try again in a few minutes.")
         return integration.access_token, api_url
 
     def validate_credentials(
@@ -128,7 +124,11 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         try:
             access_token, api_url = self._get_access_token_and_api_url(config, team_id)
         except ValueError as e:
-            return False, self.get_non_retryable_errors().get(str(e)) or str(e)
+            raw = str(e)
+            for pattern, friendly in self.get_non_retryable_errors().items():
+                if friendly and pattern in raw:
+                    return False, friendly
+            return False, raw
         return validate_cloud_ex_machina_credentials(access_token, api_url)
 
     def get_resumable_source_manager(self, inputs: SourceInputs) -> ResumableSourceManager[CloudExMachinaResumeConfig]:

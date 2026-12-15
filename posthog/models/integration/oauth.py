@@ -1442,7 +1442,7 @@ class OauthIntegration:
             integration_id = _cloud_ex_machina_api_url(integration_id)
             if not integration_id:
                 raise ValidationError(
-                    "Cloud ex Machina returned an API URL outside cloudexmachina.io. Please try again."
+                    "Cloud ex Machina didn't return a valid API URL. Please try again, and contact Cloud ex Machina support if it keeps happening."
                 )
             config["api_url"] = integration_id
 
