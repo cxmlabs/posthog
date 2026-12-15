@@ -1,5 +1,6 @@
 """Generic OAuth connect/refresh dispatcher shared by every generic-OAuth integration kind."""
 
+import re
 import json
 import time
 import base64
@@ -338,8 +339,7 @@ def _salesforce_instance_host(instance_url: str | None) -> str | None:
 
 
 def _cloud_ex_machina_api_url(api_url: str | None) -> str | None:
-    # The token response names the tenant API the access token is for. Accept only an https
-    # host under .cloudexmachina.io, so a bad value can't make a sync send the token elsewhere.
+    # Accept only an https host under .cloudexmachina.io, so a bad value can't make a sync send the token elsewhere.
     if not api_url or not isinstance(api_url, str):
         return None
     try:
@@ -349,7 +349,8 @@ def _cloud_ex_machina_api_url(api_url: str | None) -> str | None:
         host = (parsed.hostname or "").lower()
     except ValueError:
         return None
-    if not host.endswith(".cloudexmachina.io"):
+    # Match the whole host, because urlparse keeps a backslash in it that an HTTP client reads as the end of the host.
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+cloudexmachina\.io", host):
         return None
     return f"https://{host}{parsed.path.rstrip('/')}"
 
@@ -1437,10 +1438,13 @@ class OauthIntegration:
 
         integration_id = common.dot_get(config, oauth_config.id_path)
 
-        if kind == "cloud-ex-machina" and (
-            not integration_id or _cloud_ex_machina_api_url(integration_id) != integration_id
-        ):
-            raise ValidationError("Cloud ex Machina returned an API URL outside cloudexmachina.io. Please try again.")
+        if kind == "cloud-ex-machina":
+            integration_id = _cloud_ex_machina_api_url(integration_id)
+            if not integration_id:
+                raise ValidationError(
+                    "Cloud ex Machina returned an API URL outside cloudexmachina.io. Please try again."
+                )
+            config["api_url"] = integration_id
 
         # Bing Ads id_token is a JWT, extract user ID from it
         if kind == "bing-ads" and not integration_id:
@@ -1690,10 +1694,10 @@ class OauthIntegration:
 
         data = {"token": token}
         if self.integration.kind in ("resend", "cloud-ex-machina"):
-            # Resend registers PostHog as a confidential client (token_endpoint_auth_method=
-            # client_secret_post) and requires client authentication on revocation. Without it
-            # the endpoint rejects the request and the grant survives the disconnect. The hint
-            # tells the provider which token type it received (RFC 7009).
+            # Resend and Cloud ex Machina register PostHog as a confidential client
+            # (token_endpoint_auth_method=client_secret_post) and require client authentication on
+            # revocation. Without it the endpoint rejects the request and the grant survives the
+            # disconnect. The hint tells the provider which token type it received (RFC 7009).
             client = self.client_credentials_for_kind(self.integration.kind, region)
             data["client_id"] = client.client_id
             data["client_secret"] = client.client_secret

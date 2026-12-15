@@ -1955,16 +1955,26 @@ class TestResendIntegrationModel(BaseTest):
 class TestCloudExMachinaIntegrationModel(BaseTest):
     @parameterized.expand(
         [
-            ("tenant_api_host", "https://api.acme.cloudexmachina.io/v1/acme-prod", True),
-            ("foreign_host", "https://api.example.com/v1/acme-prod", False),
-            ("lookalike_suffix", "https://api.cloudexmachina.io.example.com/v1/acme-prod", False),
-            ("plain_http", "http://api.acme.cloudexmachina.io/v1/acme-prod", False),
-            ("missing", None, False),
+            (
+                "tenant_api_host",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            (
+                "upper_case_host_and_trailing_slash",
+                "https://API.acme.cloudexmachina.io/v1/acme-prod/",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            ("foreign_host", "https://api.example.com/v1/acme-prod", None),
+            ("lookalike_suffix", "https://api.cloudexmachina.io.example.com/v1/acme-prod", None),
+            ("backslash_host", "https://api.example.com\\.cloudexmachina.io/v1/acme-prod", None),
+            ("plain_http", "http://api.acme.cloudexmachina.io/v1/acme-prod", None),
+            ("missing", None, None),
         ]
     )
     @patch("posthog.models.integration.oauth.requests.post")
     def test_connect_keeps_only_an_api_url_on_the_cloud_ex_machina_domain(
-        self, _name: str, api_url: str | None, accepted: bool, mock_post: MagicMock
+        self, _name: str, api_url: str | None, stored_api_url: str | None, mock_post: MagicMock
     ) -> None:
         mock_post.return_value.status_code = 200
         mock_post.return_value.json.return_value = {
@@ -1979,10 +1989,10 @@ class TestCloudExMachinaIntegrationModel(BaseTest):
                 "cloud-ex-machina", self.team.id, self.user, {"code": "code", "state": "token=state_token"}
             )
 
-        if accepted:
+        if stored_api_url:
             integration = connect()
-            assert integration.integration_id == api_url
-            assert integration.config["api_url"] == api_url
+            assert integration.integration_id == stored_api_url
+            assert integration.config["api_url"] == stored_api_url
         else:
             with pytest.raises(ValidationError):
                 connect()
