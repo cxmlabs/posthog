@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,7 +10,14 @@ from requests import ConnectionError
 from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
 from products.warehouse_sources.sources.cloud_ex_machina.cloud_ex_machina import CloudExMachinaResumeConfig
 from products.warehouse_sources.sources.cloud_ex_machina.source import CloudExMachinaSource
-from products.warehouse_sources.sources.sdk.testing import ScriptedResponse, SourceDriver, always, scripted_network
+from products.warehouse_sources.sources.sdk import ERROR_TOKEN_REFRESH_FAILED, OauthIntegration
+from products.warehouse_sources.sources.sdk.testing import (
+    RecordedRequest,
+    ScriptedResponse,
+    SourceDriver,
+    always,
+    scripted_network,
+)
 
 API_URL = "https://api.acme.cloudexmachina.io/v1/acme-prod"
 
@@ -26,6 +34,21 @@ def api_url(request: pytest.FixtureRequest):
     )
     with patch.object(CloudExMachinaSource, "get_oauth_integration", return_value=integration):
         yield url
+
+
+def _integration(access_token: str | None = "at", *, seconds_left: int = 3600, **config: Any) -> MagicMock:
+    return MagicMock(
+        kind="cloud-ex-machina",
+        config={
+            "api_url": API_URL,
+            "expires_in": 3600,
+            "refreshed_at": int(time.time()) + seconds_left - 3600,
+            **config,
+        },
+        sensitive_config={"access_token": access_token, "refresh_token": "rt"},
+        access_token=access_token,
+        errors="",
+    )
 
 
 def _page(row_id: str, next_cursor: str | None) -> ScriptedResponse:
@@ -83,6 +106,59 @@ class TestCloudExMachinaTransport:
         result = SourceDriver(CloudExMachinaSource(), _config()).run("opportunities", script)
 
         assert error_part in str(result.raised)
+
+
+class TestCloudExMachinaAccessToken:
+    def test_each_page_carries_the_token_of_that_moment(self) -> None:
+        integration = _integration("at")
+
+        def answer(request: RecordedRequest) -> ScriptedResponse:
+            if "cursor=c1" in request.url:
+                return _page("b", None)
+            integration.access_token = "at2"
+            return _page("a", "c1")
+
+        with patch.object(CloudExMachinaSource, "get_oauth_integration", return_value=integration):
+            result = SourceDriver(CloudExMachinaSource(), _config()).run("opportunities", answer)
+
+        assert result.raised is None
+        assert [request.headers["authorization"] for request in result.requests] == ["Bearer at", "Bearer at2"]
+
+    @pytest.mark.parametrize(
+        "access_token, token_state, error_part, asks_to_reconnect",
+        [
+            ("at", {"seconds_left": 1200}, None, False),
+            ("at", {"seconds_left": -60}, "Couldn't refresh", False),
+            ("at", {"seconds_left": 1200, "refresh_terminal": True}, "no usable access token", True),
+            (None, {}, "no usable access token", True),
+        ],
+        ids=["token_still_valid", "token_expired", "dead_grant", "no_token"],
+    )
+    def test_failed_refresh(
+        self, access_token: str | None, token_state: dict[str, Any], error_part: str | None, asks_to_reconnect: bool
+    ) -> None:
+        integration = _integration(access_token, **token_state)
+
+        def fail_refresh(oauth: OauthIntegration) -> Any:
+            oauth.integration.errors = ERROR_TOKEN_REFRESH_FAILED
+            return oauth.integration
+
+        source = CloudExMachinaSource()
+        with (
+            patch.object(CloudExMachinaSource, "get_oauth_integration", return_value=integration),
+            patch.object(OauthIntegration, "refresh_access_token", fail_refresh),
+        ):
+            result = SourceDriver(source, _config()).run("opportunities", [_page("a", None)])
+            _ok, message = source.validate_credentials(_config(), team_id=1) if error_part else (True, None)
+
+        if error_part is None:
+            assert result.raised is None
+            assert result.requests[0].headers["authorization"] == "Bearer at"
+        else:
+            assert error_part in str(result.raised)
+            assert result.requests == []
+            assert any(key in str(result.raised) for key in source.get_non_retryable_errors()) is asks_to_reconnect
+            assert ("reconnect" in (message or "")) is asks_to_reconnect
 
 
 class TestCloudExMachinaCredentials:

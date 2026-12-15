@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Optional, cast
 
 from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
@@ -8,6 +9,7 @@ from products.warehouse_sources.sources.cloud_ex_machina.cloud_ex_machina import
 )
 from products.warehouse_sources.sources.cloud_ex_machina.settings import ENDPOINTS, INCREMENTAL_FIELDS
 from products.warehouse_sources.sources.sdk import (
+    ERROR_TOKEN_REFRESH_FAILED,
     NOT_DETECTABLE,
     CanonicalDescriptions,
     DataWarehouseSourceCategory,
@@ -30,6 +32,7 @@ from products.warehouse_sources.sources.sdk import (
 
 SOURCE_KEY = "CloudExMachina"
 API_URL_REFUSED = "Cloud ex Machina API URL refused"
+RECONNECT_REQUIRED = "Cloud ex Machina connection has no usable access token"
 
 
 @SourceRegistry.register
@@ -75,6 +78,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
             "403 Client Error: Forbidden": "Your Cloud ex Machina connection can't read opportunities. Please reconnect your Cloud ex Machina account.",
             "Integration not found": "The linked Cloud ex Machina integration no longer exists. Please reconnect your Cloud ex Machina account.",
             API_URL_REFUSED: "Cloud ex Machina gave an API URL outside cloudexmachina.io. Please reconnect your Cloud ex Machina account.",
+            RECONNECT_REQUIRED: "Your Cloud ex Machina connection no longer works. Please reconnect your Cloud ex Machina account.",
         }
 
     def get_canonical_descriptions(self) -> CanonicalDescriptions:
@@ -102,8 +106,16 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         oauth_integration = OauthIntegration(integration)
         if oauth_integration.access_token_expired():
             integration = oauth_integration.refresh_access_token()
+            if integration.errors == ERROR_TOKEN_REFRESH_FAILED:
+                if integration.config.get("refresh_terminal"):
+                    raise ValueError(RECONNECT_REQUIRED)
+                # The refresh runs at half of the token's life, so after a failure the stored token can still work.
+                if oauth_integration.access_token_expired(time_threshold=timedelta(seconds=60)):
+                    raise ValueError(
+                        "Couldn't refresh the Cloud ex Machina access token. Please try again in a few minutes."
+                    )
         if not integration.access_token:
-            raise ValueError("Cloud ex Machina access token not found")
+            raise ValueError(RECONNECT_REQUIRED)
         return integration.access_token, api_url
 
     def validate_credentials(
@@ -116,12 +128,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         try:
             access_token, api_url = self._get_access_token_and_api_url(config, team_id)
         except ValueError as e:
-            if str(e) == API_URL_REFUSED:
-                return (
-                    False,
-                    "Cloud ex Machina gave an API URL outside cloudexmachina.io. Please reconnect your account.",
-                )
-            return False, str(e)
+            return False, self.get_non_retryable_errors().get(str(e)) or str(e)
         return validate_cloud_ex_machina_credentials(access_token, api_url)
 
     def get_resumable_source_manager(self, inputs: SourceInputs) -> ResumableSourceManager[CloudExMachinaResumeConfig]:
@@ -136,6 +143,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         access_token, api_url = self._get_access_token_and_api_url(config, inputs.team_id)
         return cloud_ex_machina_source(
             access_token=access_token,
+            get_access_token=lambda: self._get_access_token_and_api_url(config, inputs.team_id)[0],
             api_url=api_url,
             endpoint=inputs.schema_name,
             team_id=inputs.team_id,

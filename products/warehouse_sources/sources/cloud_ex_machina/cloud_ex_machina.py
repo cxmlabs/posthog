@@ -1,8 +1,12 @@
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any, Optional
 
+from requests import PreparedRequest
+
 from products.warehouse_sources.sources.cloud_ex_machina.settings import CLOUD_EX_MACHINA_ENDPOINTS, EPOCH, PAGE_SIZE
 from products.warehouse_sources.sources.sdk import (
+    BearerTokenAuth,
     Endpoint,
     EndpointResource,
     JSONResponseCursorPaginator,
@@ -23,6 +27,18 @@ class CloudExMachinaResumeConfig:
     cursor: str
 
 
+class RefreshedBearerAuth(BearerTokenAuth):
+    """Asks for the token before each request, because a long sync can outlive one access token."""
+
+    def __init__(self, access_token: str, get_access_token: Callable[[], str]) -> None:
+        super().__init__(access_token)
+        self.get_access_token = get_access_token
+
+    def __call__(self, request: PreparedRequest) -> PreparedRequest:
+        self.token = self.get_access_token()
+        return super().__call__(request)
+
+
 def _iso(value: Any) -> str:
     if isinstance(value, datetime):
         value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -34,6 +50,7 @@ def _iso(value: Any) -> str:
 
 def cloud_ex_machina_source(
     access_token: str,
+    get_access_token: Callable[[], str],
     api_url: str,
     endpoint: str,
     team_id: int,
@@ -64,7 +81,7 @@ def cloud_ex_machina_source(
         "client": {
             "base_url": f"{api_url}/acxm",
             "headers": {"Accept": "application/json"},
-            "auth": {"type": "bearer", "token": access_token},
+            "auth": RefreshedBearerAuth(access_token, get_access_token),
             "paginator": JSONResponseCursorPaginator(
                 cursor_path="next_cursor", cursor_param="cursor", raise_on_repeated_cursor=True
             ),
