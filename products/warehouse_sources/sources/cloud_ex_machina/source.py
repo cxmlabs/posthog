@@ -95,7 +95,8 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         force_refresh: bool = False,
         api_version: str | None = None,
     ) -> list[SourceSchema]:
-        return build_endpoint_schemas(ENDPOINTS, INCREMENTAL_FIELDS, names)
+        # Both tables restate existing rows, so append mode would keep every old version of a row.
+        return build_endpoint_schemas(ENDPOINTS, INCREMENTAL_FIELDS, names, merge_only=ENDPOINTS)
 
     def _get_access_token_and_api_url(self, config: CloudExMachinaSourceConfig, team_id: int) -> tuple[str, str]:
         integration = self.get_oauth_integration(config.cloud_ex_machina_integration_id, team_id)

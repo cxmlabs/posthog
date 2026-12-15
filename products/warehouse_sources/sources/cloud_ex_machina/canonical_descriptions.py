@@ -54,13 +54,17 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "published_at": "When Cloud ex Machina published the opportunity.",
             "updated_at": (
                 "When the opportunity, its assets, its pull request, its plan or its daily assessments last changed. "
-                "Each new daily assessment moves it."
+                "Each new daily assessment changes it."
             ),
-            "deleted_at": "When Cloud ex Machina withdrew the opportunity. A row with this value is a tombstone: ignore it.",
+            "deleted_at": "When Cloud ex Machina withdrew the opportunity. Ignore a row that has this value.",
         },
     },
     "opportunity_assessments": {
-        "description": "The measured saving of one published Cloud ex Machina opportunity on one billing day.",
+        "description": (
+            "The measured saving of one published Cloud ex Machina opportunity on one billing day. "
+            "Rows of a withdrawn opportunity can stay in this table: join `opportunity_id` on `opportunities.id` "
+            "and keep only the rows where `opportunities.deleted_at` is empty."
+        ),
         "docs_url": _DOCS,
         "columns": {
             "opportunity_id": "The UUID of the opportunity.",
@@ -75,7 +79,7 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "assessment_confidence": "The confidence of the measurement.",
             "is_assessment_final": "True when later billing data cannot change the row.",
             "computed_at": "When Cloud ex Machina computed the figures.",
-            "updated_at": "The later of `computed_at` and the publication time of the opportunity. The export orders and pages on it.",
+            "updated_at": "The later of `computed_at` and the publication time of the opportunity. The export sorts rows by it.",
         },
     },
 }

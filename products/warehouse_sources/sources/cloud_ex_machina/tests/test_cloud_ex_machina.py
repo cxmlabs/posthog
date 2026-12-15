@@ -10,7 +10,7 @@ from requests import ConnectionError
 from products.warehouse_sources.sources.cloud_ex_machina._config import CloudExMachinaSourceConfig
 from products.warehouse_sources.sources.cloud_ex_machina.cloud_ex_machina import CloudExMachinaResumeConfig
 from products.warehouse_sources.sources.cloud_ex_machina.source import CloudExMachinaSource
-from products.warehouse_sources.sources.sdk import ERROR_TOKEN_REFRESH_FAILED, OauthIntegration
+from products.warehouse_sources.sources.sdk import ERROR_TOKEN_REFRESH_FAILED, OauthIntegration, UnknownResourceError
 from products.warehouse_sources.sources.sdk.testing import (
     RecordedRequest,
     ScriptedResponse,
@@ -59,14 +59,20 @@ def _page(row_id: str, next_cursor: str | None) -> ScriptedResponse:
 
 class TestCloudExMachinaTransport:
     @pytest.mark.parametrize(
-        "incremental, watermark",
+        "incremental, watermark, sort_mode",
         [
-            ({}, None),
-            ({"db_incremental_field_last_value": datetime(2026, 11, 4, 8, 30, tzinfo=UTC)}, "2026-11-04T08:30:00Z"),
+            ({}, None, None),
+            (
+                {"db_incremental_field_last_value": datetime(2026, 11, 4, 8, 30, tzinfo=UTC)},
+                "2026-11-04T08:30:00Z",
+                "asc",
+            ),
         ],
         ids=["full_refresh", "incremental"],
     )
-    def test_walks_the_cursor_to_the_last_page(self, incremental: dict[str, Any], watermark: str | None) -> None:
+    def test_walks_the_cursor_to_the_last_page(
+        self, incremental: dict[str, Any], watermark: str | None, sort_mode: str | None
+    ) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
             "opportunities",
             [_page("a", "c1"), _page("b", None)],
@@ -82,6 +88,7 @@ class TestCloudExMachinaTransport:
         assert result.params("cursor") == [None, "c1"]
         assert result.params("updated_after") == [watermark, watermark]
         assert [options.get("capture", True) for options in result.session_options] == [False]
+        assert result.response is not None and result.response.sort_mode == sort_mode
 
     def test_resumes_from_the_saved_cursor_and_saves_the_next_one(self) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
@@ -106,6 +113,37 @@ class TestCloudExMachinaTransport:
         result = SourceDriver(CloudExMachinaSource(), _config()).run("opportunities", script)
 
         assert error_part in str(result.raised)
+
+    def test_unknown_table_fails_before_any_request(self) -> None:
+        result = SourceDriver(CloudExMachinaSource(), _config()).run("unknown", [])
+
+        assert isinstance(result.raised, UnknownResourceError)
+        assert result.requests == []
+
+
+class TestCloudExMachinaTables:
+    @pytest.mark.parametrize(
+        "table, partition_mode, partition_keys",
+        [
+            ("opportunities", None, None),
+            ("opportunity_assessments", "datetime", ["assessment_date"]),
+        ],
+    )
+    def test_partitions_only_on_a_date_that_never_changes(
+        self, table: str, partition_mode: str | None, partition_keys: list[str] | None
+    ) -> None:
+        response = SourceDriver(CloudExMachinaSource(), _config()).run(table, [_page("a", None)]).response
+
+        assert response is not None
+        assert (response.partition_mode, response.partition_keys) == (partition_mode, partition_keys)
+
+    def test_restated_rows_merge_and_never_append(self) -> None:
+        schemas = CloudExMachinaSource().get_schemas(_config(), team_id=1)
+
+        assert {schema.name: (schema.supports_incremental, schema.supports_append) for schema in schemas} == {
+            "opportunities": (True, False),
+            "opportunity_assessments": (True, False),
+        }
 
 
 class TestCloudExMachinaAccessToken:

@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from datetime import UTC, date, datetime
 from typing import Any, Optional
 
 from requests import PreparedRequest
@@ -13,9 +12,11 @@ from products.warehouse_sources.sources.sdk import (
     RESTAPIConfig,
     ResumableSourceManager,
     SourceResponse,
+    format_datetime,
     frozen,
     make_tracked_session,
     rest_api_resource,
+    schema_for_resource,
     validate_via_probe,
 )
 
@@ -39,15 +40,6 @@ class RefreshedBearerAuth(BearerTokenAuth):
         return super().__call__(request)
 
 
-def _iso(value: Any) -> str:
-    if isinstance(value, datetime):
-        value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if isinstance(value, date):
-        return f"{value.isoformat()}T00:00:00Z"
-    return str(value)
-
-
 def cloud_ex_machina_source(
     access_token: str,
     get_access_token: Callable[[], str],
@@ -59,9 +51,7 @@ def cloud_ex_machina_source(
     db_incremental_field_last_value: Optional[Any],
     should_use_incremental_field: bool,
 ) -> SourceResponse:
-    if endpoint not in CLOUD_EX_MACHINA_ENDPOINTS:
-        raise ValueError(f"Unknown Cloud ex Machina schema '{endpoint}'")
-    path, primary_keys, partition_key = CLOUD_EX_MACHINA_ENDPOINTS[endpoint]
+    path, primary_keys, partition_key = schema_for_resource(CLOUD_EX_MACHINA_ENDPOINTS, endpoint)
 
     endpoint_config: Endpoint = {
         "path": path,
@@ -74,7 +64,7 @@ def cloud_ex_machina_source(
             "cursor_path": "updated_at",
             "start_param": "updated_after",
             "initial_value": EPOCH,
-            "convert": _iso,
+            "convert": format_datetime,
         }
     resource_config: EndpointResource = {"name": endpoint, "endpoint": endpoint_config}
     rest_config: RESTAPIConfig = {
@@ -110,12 +100,12 @@ def cloud_ex_machina_source(
         name=endpoint,
         items=lambda: resource,
         primary_keys=primary_keys,
-        sort_mode="asc",
+        sort_mode="asc" if should_use_incremental_field else None,
         partition_count=1,
         partition_size=1,
-        partition_mode="datetime",
-        partition_format="month",
-        partition_keys=[partition_key],
+        partition_mode="datetime" if partition_key else None,
+        partition_format="month" if partition_key else None,
+        partition_keys=[partition_key] if partition_key else None,
     )
 
 
