@@ -1982,6 +1982,7 @@ class TestCloudExMachinaIntegrationModel(BaseTest):
             "refresh_token": "rt_1",
             "expires_in": 3600,
             **({"api_url": api_url} if api_url else {}),
+            **({"organization_name": "Acme"} if _name == "tenant_api_host" else {}),
         }
 
         def connect():
@@ -1993,6 +1994,7 @@ class TestCloudExMachinaIntegrationModel(BaseTest):
             integration = connect()
             assert integration.integration_id == stored_api_url
             assert integration.config["api_url"] == stored_api_url
+            assert integration.display_name == ("Acme" if _name == "tenant_api_host" else stored_api_url)
         else:
             with pytest.raises(ValidationError):
                 connect()

@@ -83,7 +83,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
     def get_non_retryable_errors(self) -> dict[str, str | None]:
         return {
             "401 Client Error: Unauthorized": "Cloud ex Machina didn't accept the connection. Please reconnect your Cloud ex Machina account.",
-            "403 Client Error: Forbidden": "Your Cloud ex Machina connection can't read opportunities. Please reconnect your Cloud ex Machina account.",
+            "403 Client Error: Forbidden": "Your Cloud ex Machina organization requires a second factor. Sign in to Cloud ex Machina with a second factor, then reconnect.",
             "404 Client Error: Not Found": "Cloud ex Machina doesn't know this organization. Please reconnect your Cloud ex Machina account.",
             "Integration not found": "The linked Cloud ex Machina integration no longer exists. Please reconnect your Cloud ex Machina account.",
             API_URL_REFUSED: "Your Cloud ex Machina connection has no valid API URL. Please reconnect your Cloud ex Machina account.",

@@ -144,9 +144,10 @@ class TestCloudExMachinaTransport:
         [
             ([_page("a", "c1"), _page("a", "c1")], "repeated cursor", None),
             ([ScriptedResponse(status=401, json={"detail": "Invalid token."})], "401", "reconnect"),
+            ([ScriptedResponse(status=403, json={"detail": "MFA_REQUIRED"})], "403", "second factor"),
             ([ScriptedResponse(status=404, json={"detail": "Not found."})], "404", "organization"),
         ],
-        ids=["repeated_cursor", "rejected_token", "unknown_organization"],
+        ids=["repeated_cursor", "rejected_token", "second_factor_required", "unknown_organization"],
     )
     def test_fails_fast(self, script: list[ScriptedResponse], error_part: str, user_message_part: str | None) -> None:
         source = CloudExMachinaSource()

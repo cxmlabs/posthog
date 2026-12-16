@@ -1128,7 +1128,7 @@ class OauthIntegration:
                 scope="opportunities:read",
                 pkce=True,
                 id_path="api_url",
-                name_path="api_url",
+                name_path="organization_name",
             )
 
         raise NotImplementedError(f"Oauth config for kind {kind} not implemented")
