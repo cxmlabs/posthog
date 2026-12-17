@@ -2064,6 +2064,7 @@ class IntegrationKind(StrEnum):
     MOTHERDUCK = "motherduck"
     YOUTUBE_ANALYTICS = "youtube-analytics"
     TWITTER_ADS = "twitter-ads"
+    CLOUD_EX_MACHINA = "cloud-ex-machina"
 
 
 class IntervalType(StrEnum):

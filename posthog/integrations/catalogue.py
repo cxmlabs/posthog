@@ -30,6 +30,7 @@ KINDS: Mapping[str, KindSpec] = {
     "azure-blob": KindSpec(label="Azure Blob Storage", default=_CREDENTIALS),
     "bing-ads": KindSpec(label="Bing Ads", default=_OAUTH),
     "clickup": KindSpec(label="ClickUp", default=_OAUTH, others=frozenset({_TOKEN, _CREDENTIALS})),
+    "cloud-ex-machina": KindSpec(label="Cloud ex Machina", default=_OAUTH),
     "customerio-app": KindSpec(label="Customer.io App API", default=_TOKEN),
     "customerio-track": KindSpec(label="Customer.io Track API", default=_TOKEN),
     "customerio-webhook": KindSpec(label="Customer.io webhook", default=_TOKEN),

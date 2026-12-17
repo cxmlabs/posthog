@@ -7,8 +7,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
-from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
+from products.warehouse_sources.backend.facade.types import ExternalDataSourceType, SourceKey
 
 
 class InternalSourceType(str, enum.Enum):
@@ -25,6 +26,7 @@ class SignalEmitterOutput:
     description: str
     weight: float
     extra: dict[str, Any]
+    remediation: SignalRemediation | None = None
     signal_id: str | None = None
     idempotency_key: str | None = None
     existing_source_only: bool = False
@@ -141,11 +143,13 @@ _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: ExternalDataSourceType | InternalSourceType,
+    source_type: SourceKey | InternalSourceType,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    _SIGNAL_TABLE_CONFIGS[(source_type.value, schema_name)] = config
+    # A plugin warehouse source has no `ExternalDataSourceType` member, so its key is a plain string.
+    key = source_type.value if isinstance(source_type, enum.Enum) else source_type
+    _SIGNAL_TABLE_CONFIGS[(key, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:

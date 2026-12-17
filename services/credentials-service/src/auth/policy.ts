@@ -103,6 +103,7 @@ const WAREHOUSE_KINDS = [
     'aws-s3',
     'azure-blob',
     'bing-ads',
+    'cloud-ex-machina',
     'databricks',
     'github',
     'google-admob',
