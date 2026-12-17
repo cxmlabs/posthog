@@ -101,6 +101,7 @@ NOT_CHECKABLE: dict[str, str] = {
     "CircleciInsights": "config",
     "CiscoDuo": "config",
     "Clay": "config",
+    "CloudExMachina": "database",
     "CloudflareR2": "config",
     "Convex": "config",
     "Coveralls": "config",

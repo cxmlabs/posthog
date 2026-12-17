@@ -26,6 +26,7 @@ class IntegrationKind(StrEnum):
     AZURE_BLOB = "azure-blob"
     BING_ADS = "bing-ads"
     CLICKUP = "clickup"
+    CLOUD_EX_MACHINA = "cloud-ex-machina"
     CUSTOMERIO_APP = "customerio-app"
     CUSTOMERIO_TRACK = "customerio-track"
     CUSTOMERIO_WEBHOOK = "customerio-webhook"
@@ -53,6 +54,7 @@ class IntegrationKind(StrEnum):
     LINKEDIN_ADS = "linkedin-ads"
     META_ADS = "meta-ads"
     MOTHERDUCK = "motherduck"
+    NOTION = "notion"
     PARDOT = "pardot"
     PINTEREST_ADS = "pinterest-ads"
     POSTGRESQL = "postgresql"
@@ -128,6 +130,12 @@ class ClickupKind(KindAccessor):
     token = AuthAccessor(kind="clickup", auth_type=AuthType.TOKEN)
     credentials = AuthAccessor(kind="clickup", auth_type=AuthType.CREDENTIALS)
     any = IntegrationReader(kinds=frozenset({"clickup"}))
+
+
+class CloudExMachinaKind(KindAccessor):
+    kind = "cloud-ex-machina"
+    oauth = OAuthAccessor(kind="cloud-ex-machina")  # the default
+    any = IntegrationReader(kinds=frozenset({"cloud-ex-machina"}))
 
 
 class CustomerioAppKind(KindAccessor):
@@ -299,6 +307,13 @@ class MotherduckKind(KindAccessor):
     any = IntegrationReader(kinds=frozenset({"motherduck"}))
 
 
+class NotionKind(KindAccessor):
+    kind = "notion"
+    token = AuthAccessor(kind="notion", auth_type=AuthType.TOKEN)
+    credentials = AuthAccessor(kind="notion", auth_type=AuthType.CREDENTIALS)  # the default
+    any = IntegrationReader(kinds=frozenset({"notion"}))
+
+
 class PardotKind(KindAccessor):
     kind = "pardot"
     oauth = OAuthAccessor(kind="pardot")  # the default
@@ -424,6 +439,7 @@ class GeneratedIntegrationManager(IntegrationManagerBase):
     azure_blob = AzureBlobKind()
     bing_ads = BingAdsKind()
     clickup = ClickupKind()
+    cloud_ex_machina = CloudExMachinaKind()
     customerio_app = CustomerioAppKind()
     customerio_track = CustomerioTrackKind()
     customerio_webhook = CustomerioWebhookKind()
@@ -451,6 +467,7 @@ class GeneratedIntegrationManager(IntegrationManagerBase):
     linkedin_ads = LinkedinAdsKind()
     meta_ads = MetaAdsKind()
     motherduck = MotherduckKind()
+    notion = NotionKind()
     pardot = PardotKind()
     pinterest_ads = PinterestAdsKind()
     postgresql = PostgresqlKind()

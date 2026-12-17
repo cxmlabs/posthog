@@ -12,11 +12,13 @@ from posthog.temporal.common.client import async_connect
 
 from products.signals.backend.emission import get_signal_config
 from products.signals.backend.emission.emit_signals import EmitDataImportSignalsWorkflow, EmitSignalsActivityInputs
+from products.signals.backend.emission.gate import emit_signals_enabled
 from products.warehouse_sources.backend.facade.models import ExternalDataSchema
 
 # Maps the CLI --type arg to (ExternalDataSourceType value, registered schema name).
 # Conversations is excluded — it's an internal Postgres source, not warehouse-backed.
 _SOURCES = {
+    "cloud_ex_machina": ("CloudExMachina", "opportunities"),
     "github": ("Github", "issues"),
     "linear": ("Linear", "issues"),
     "pganalyze": ("PgAnalyze", "issues"),
@@ -81,7 +83,9 @@ class Command(BaseCommand):
                 "partition_field > this value are emitted. Default: None — falls back to "
                 "the registered config's first_sync_lookback_days window, capped at "
                 "config.max_records. Pass an old timestamp like 1970-01-01T00:00:00+00:00 "
-                "to force a full re-emit of every row in the warehouse table."
+                "to re-emit from the start of the warehouse table. Without a saved filter, a "
+                "run reads at most config.max_records rows in the config's order_by order, so "
+                "a second run reads the same rows."
             ),
         )
 
@@ -106,6 +110,14 @@ class Command(BaseCommand):
             raise CommandError(
                 f"No signal emitter registered for {source_type}/{schema_name} — "
                 f"check products/signals/backend/emission/registry.py"
+            )
+
+        if not emit_signals_enabled(
+            team_id, source_type, schema_name, team.organization.is_ai_data_processing_approved
+        ):
+            raise CommandError(
+                f"Signals are off for team {team_id}: no enabled signal source for {source_type}/{schema_name}, "
+                f"or AI data processing is not approved. Run `sd configure`, then re-emit."
             )
 
         schema = (

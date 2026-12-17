@@ -1,0 +1,603 @@
+#!/usr/bin/env bash
+# Runs PostHog and its self-driving loop on one Mac. `sd help` lists the commands.
+# It needs Docker, Flox and the tools of macOS only (Bash 3.2). It never installs a tool and never uses sudo.
+# The functions can be sourced: see sd.test.sh.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
+CONFIG="${SD_CONFIG_DIR:-$HOME/.config/posthog-self-driving}"
+LOGS="$ROOT/.posthog/.generated/logs"
+STARTED="$ROOT/.posthog/.generated/sd-started"
+HEALTH=http://localhost:8010/_health
+GATEWAY=http://localhost:8080
+INBOX=http://localhost:8010/project/1/inbox
+
+HOSTS_V4="db redis7 kafka clickhouse clickhouse-coordinator objectstorage seaweedfs temporal"
+HOSTS_V6="db redis7 kafka clickhouse clickhouse-coordinator objectstorage temporal"
+PORTS="8000 8010 8080 8234 8787 8888 5432 6379 7233 8123 9000 9092"
+INTENTS="product_analytics session_replay feature_flags error_tracking workflows tasks mcp"
+PRODUCTS="signals_scout signals_research signals_implementation signals_repo_selection signals_custom_agent signals_inbox signals_chat signals_scout_suggestions posthog_code background_agents posthog_ai"
+# These two fail on each start, and the self-driving loop does not need them.
+KNOWN_CRASHES="recording-rasterizer personhog-leader"
+
+die() {
+    echo "sd: $1" >&2
+    exit "${2:-1}"
+}
+
+http_code() { curl -s -o /dev/null -w '%{http_code}' -m 20 "$@"; }
+healthy() { [ "$(http_code "$HEALTH")" = 200 ]; }
+
+# ── Model gateway ───────────────────────────────────────────────────
+
+render_litellm() {
+    case "$1" in
+        '' | 0* | *[!0-9]*)
+            echo "sd: the budget must be a whole number of USD above 0, not '$1'" >&2
+            return 1
+            ;;
+    esac
+    sed "s/__BUDGET_USD__/$1/" "$HERE/gateway/litellm.yaml"
+}
+
+# The limit of the gateway that runs, else the last one that was used.
+budget() {
+    { docker exec ph-litellm cat /app/config.yaml 2>/dev/null || cat "$CONFIG/litellm.yaml" 2>/dev/null; } | sed -n 's/^ *budget_limit: *//p'
+}
+
+write_private() { (umask 077 && cat >"$1.tmp" && mv "$1.tmp" "$1"); }
+
+ensure_gateway_env() {
+    mkdir -p "$CONFIG"
+    [ -f "$CONFIG/gateway.env" ] && return
+    printf 'GEMINI_API_KEY=\nLITELLM_MASTER_KEY=%s\n' "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" | write_private "$CONFIG/gateway.env"
+}
+
+has_key() { grep -q '^GEMINI_API_KEY=.' "$CONFIG/gateway.env" 2>/dev/null; }
+
+# read_secret <label>: from the standard input, hidden when it is a terminal.
+read_secret() {
+    local value
+    if [ -t 0 ]; then
+        printf '%s (hidden): ' "$1" >&2
+        IFS= read -r -s value
+        echo >&2
+    else
+        IFS= read -r value
+    fi
+    printf '%s' "$value" | tr -d '[:space:]'
+}
+
+cmd_key() {
+    local key
+    ensure_gateway_env
+    key="$(read_secret 'Gemini API key')"
+    [ -n "$key" ] || die "no key on the standard input"
+    { printf 'GEMINI_API_KEY=%s\n' "$key" && grep '^LITELLM_MASTER_KEY=' "$CONFIG/gateway.env"; } | write_private "$CONFIG/gateway.env"
+    echo "Key saved in $CONFIG/gateway.env. Next: sd gateway <monthly limit in USD>"
+}
+
+gateway_compose() {
+    SD_CONFIG_DIR="$CONFIG" docker compose --env-file "$CONFIG/gateway.env" -f "$HERE/gateway/compose.yml" "$@"
+}
+
+# manual_gateway: the gateway containers that `sd` did not create.
+manual_gateway() {
+    local c
+    for c in ph-litellm-redis ph-litellm ph-gateway-stub; do
+        docker inspect "$c" >/dev/null 2>&1 || continue
+        [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" = ph-gw ] || printf '%s ' "$c"
+    done
+}
+
+cmd_gateway() {
+    has_key || die "no Gemini key yet: run 'sd key' first"
+    local limit="${1:-$(budget)}" old new code dims _
+    new="$(render_litellm "${limit:-30}")" || exit 1
+    [ -z "$(manual_gateway)" ] || die "these containers come from an older manual setup: $(manual_gateway). A PostHog that runs uses them. With the agreement of its users, remove them, then run this command again. The spend stays in its volume: docker rm -f ph-gateway-stub ph-litellm ph-litellm-redis"
+    old="$(cat "$CONFIG/litellm.yaml" "$CONFIG/Caddyfile" 2>/dev/null)"
+    printf '%s\n' "$new" >"$CONFIG/litellm.yaml"
+    cat "$HERE/gateway/Caddyfile" >"$CONFIG/Caddyfile"
+    gateway_compose up -d || die "the gateway containers did not start"
+    [ "$old" = "$(cat "$CONFIG/litellm.yaml" "$CONFIG/Caddyfile")" ] || gateway_compose restart litellm caddy || die "the gateway did not restart"
+
+    echo "Waiting for the gateway…"
+    for _ in $(seq 60); do
+        code="$(http_code -X POST "$GATEWAY/v1/messages" -H 'content-type: application/json' -H 'anthropic-version: 2023-06-01' \
+            -d '{"model":"claude-haiku-4-5","max_tokens":64,"messages":[{"role":"user","content":"ping"}]}')"
+        case "$code" in 000 | 502 | 503) sleep 3 ;; *) break ;; esac
+    done
+    [ "$code" = 200 ] || die "the model call answered $code. A wrong key or a reached limit gives an error here: docker logs --tail 30 ph-litellm"
+    dims="$(curl -s -m 30 "$GATEWAY/v1/embeddings" -H 'content-type: application/json' -d '{"model":"text-embedding-3-small","input":"ping"}' |
+        tr -d ' \n' | sed -n 's/.*"embedding":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | grep -c .)"
+    [ "$dims" = 1536 ] || die "the embedding has $dims dimensions, not 1536"
+    echo "Gateway ready on $GATEWAY."
+    cmd_spend
+}
+
+spend() {
+    local s
+    s="$(docker exec ph-litellm-redis redis-cli get provider_spend:gemini:30d 2>/dev/null)" || return 1
+    echo "${s:-0}"
+}
+
+cmd_spend() {
+    local s
+    s="$(spend)" || die "the gateway does not run: sd gateway"
+    LC_ALL=C awk -v s="$s" -v b="$(budget)" 'BEGIN { printf "spent %.2f USD of %s USD (30 days)\n", s, (b == "" ? "unknown" : b) }'
+}
+
+# ── Machine and checkout ────────────────────────────────────────────
+
+# missing_hosts <address> <file>: the service names that the file does not map to the address.
+missing_hosts() {
+    local names="$HOSTS_V4"
+    [ "$1" = ::1 ] && names="$HOSTS_V6"
+    awk -v addr="$1" -v names="$names" '
+        { sub(/#.*/, "") }
+        $1 == addr { for (i = 2; i <= NF; i++) seen[$i] = 1 }
+        END { n = split(names, a, " "); for (i = 1; i <= n; i++) if (!(a[i] in seen)) printf "%s ", a[i] }' "$2"
+}
+
+version_ge() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        split(a, x, "."); split(b, y, ".")
+        for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 0 }'
+}
+
+# level <value> <minimum> <advised>
+level() { if [ "$1" -lt "$2" ]; then echo KO; elif [ "$1" -lt "$3" ]; then echo WARN; else echo ok; fi; }
+
+# port_owner <port>: who holds the port, or nothing when it is free or used by this PostHog.
+port_owner() {
+    local line pid cwd
+    line="$(docker ps --filter "publish=$1" --format '{{.Names}}|{{.Label "com.docker.compose.project"}}' 2>/dev/null | head -1)"
+    if [ -n "$line" ]; then
+        # PostHog shares one set of Docker services, the "posthog" project, between its checkouts.
+        case "$line" in ph-gateway-stub\|* | *\|posthog) ;; *) echo "the container $(echo "$line" | tr '|' ' ')" ;; esac
+        return 0
+    fi
+    pid="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1)"
+    [ -n "$pid" ] || return 0
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    case "$cwd/" in "$ROOT"/*) ;; *) echo "a process of $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo "$cwd")" ;; esac
+}
+
+KO=0
+report() {
+    printf '%-4s %s\n' "$1" "$2"
+    [ "$1" = ok ] || printf '     %s\n' "$3"
+    [ "$1" != KO ] || KO=$((KO + 1))
+}
+
+doctor_machine() {
+    local v mem cpu free
+    if [ "$(uname -sm)" = "Darwin arm64" ]; then report ok "macOS on Apple silicon"; else report WARN "$(uname -sm)" "Only macOS on Apple silicon is tested."; fi
+    if xcode-select -p >/dev/null 2>&1; then report ok "Xcode Command Line Tools"; else report KO "Xcode Command Line Tools are missing" "PostHog compiles Rust and Node modules. Example: xcode-select --install"; fi
+
+    v="$(flox --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+    if [ -n "$v" ] && version_ge "$v" 1.19.1; then report ok "Flox $v"; else report KO "Flox 1.19.1 or later is needed (found: ${v:-none})" "It supplies Python, Node and Rust. Example: brew install --cask flox"; fi
+
+    v="$(docker info --format '{{.MemTotal}} {{.NCPU}}' 2>/dev/null)"
+    if [ -n "$v" ] && [ "$v" != "0 0" ]; then
+        mem=$(($(echo "$v" | cut -d' ' -f1) / 1000000000)) cpu="$(echo "$v" | cut -d' ' -f2)"
+        report ok "Docker answers"
+        report "$(level "$mem" 8 12)" "Docker memory: $mem GB" "8 GB is the minimum, 16 GB is tested. Change it in the settings of your Docker runtime."
+        report "$(level "$cpu" 4 4)" "Docker CPU: $cpu" "4 is the minimum."
+    else
+        report KO "Docker does not answer" "Install and start a Docker runtime. Example: brew install orbstack, then open OrbStack."
+    fi
+
+    free="$(df -g "$ROOT" | awk 'NR == 2 { print $4 }')"
+    if [ -f "$STARTED" ]; then v=20; else v=60; fi
+    report "$(level "$free" 20 "$v")" "Free disk: $free GB" "PostHog refuses to start under 20 GB. A first installation needs about 60 GB."
+
+    v="$(missing_hosts 127.0.0.1 /etc/hosts)"
+    if [ -z "$v" ]; then report ok "/etc/hosts, IPv4 names"; else report KO "/etc/hosts has no IPv4 line for: $v" "Add this line: 127.0.0.1 $HOSTS_V4 # posthog"; fi
+    v="$(missing_hosts ::1 /etc/hosts)"
+    if [ -z "$v" ]; then report ok "/etc/hosts, IPv6 names"; else report WARN "/etc/hosts has no IPv6 line for: $v" "Each connection takes 5 seconds more without it. Add this line: ::1 $HOSTS_V6"; fi
+
+    v="$(command -v orb >/dev/null 2>&1 && orb config get docker.expose_ports_to_lan 2>/dev/null)"
+    case "$v" in *true*) report WARN "OrbStack publishes the Docker ports to the local network" "PostHog uses known development passwords. Example: orb config set docker.expose_ports_to_lan false" ;; esac
+}
+
+# One line for each owner, because one other stack often holds several ports.
+doctor_ports() {
+    local p owner busy
+    busy="$(for p in $PORTS; do
+        owner="$(port_owner "$p")"
+        [ -z "$owner" ] || echo "$p|$owner"
+    done | awk -F'|' '{ ports[$2] = ports[$2] " " $1 } END { for (o in ports) print "Port" ports[o] ": used by " o }')"
+    if [ -z "$busy" ]; then
+        report ok "Ports are free or used by this PostHog"
+        return
+    fi
+    while IFS= read -r p; do
+        report KO "$p" "Only one PostHog runs at a time on a Mac, and other people can use that one. The person decides: use it, or stop it."
+    done <<BUSY
+$busy
+BUSY
+}
+
+# The same files and profiles as `hogli start` with INTENTS.
+services_compose() (
+    cd "$ROOT" || exit 1
+    docker compose -p posthog -f docker-compose.dev.yml -f docker-compose.profiles.yml \
+        --profile dynamodb --profile etcd --profile replay --profile temporal --profile webhook_tester "$@"
+)
+
+missing_images() {
+    services_compose config --images 2>/dev/null | sort -u | while read -r image; do
+        docker image inspect "$image" >/dev/null 2>&1 || echo "$image"
+    done
+}
+
+packages_ready() { [ -x "$ROOT/.flox/cache/venv/bin/python" ] && [ -d "$ROOT/node_modules" ] && [ -f "$ROOT/.env" ]; }
+
+doctor_checkout() {
+    local v
+    if packages_ready; then report ok "Tools and packages of the checkout"; else report KO "The Flox environment is not complete" "Run: sd prepare"; fi
+    if [ -f "$ROOT/share/GeoLite2-City.mmdb" ]; then report ok "GeoIP database"; else report KO "The GeoIP database is missing" "Run: sd prepare"; fi
+    v="$(missing_images | grep -c .)"
+    if [ "$v" = 0 ]; then report ok "Docker images"; else report WARN "$v Docker images are missing" "Run: sd prepare. PostHog stops a start after 300 seconds, so download them before."; fi
+    v="$(missing_env "$ROOT/.env.local")"
+    if [ -z "$v" ]; then report ok ".env.local"; else report KO ".env.local does not define: $v" "Run: sd env"; fi
+    if has_key; then report ok "Gemini key (not shown)"; else report KO "The Gemini key is missing" "Run: sd key"; fi
+    if [ "$(http_code "$GATEWAY/livez")" = 200 ]; then report ok "Model gateway: $(cmd_spend 2>&1)"; else report KO "The model gateway does not answer" "Run: sd gateway <monthly limit in USD>"; fi
+    v="$(manual_gateway)"
+    [ -z "$v" ] || report WARN "The gateway comes from an older manual setup: $v" "It works. 'sd gateway' says how to replace it."
+}
+
+cmd_doctor() {
+    echo "Machine (yours to change)"
+    doctor_machine
+    doctor_ports
+    echo "Checkout ($ROOT)"
+    doctor_checkout
+    [ "$KO" -eq 0 ] || { echo "$KO blocking point(s)" && return 1; }
+}
+
+# Runs a command in the Flox environment of this checkout.
+# - GIT_CONFIG_GLOBAL: the Flox sandbox cannot read a file that ~/.gitconfig includes, and the Python packages then fail.
+# - POSTHOG_WATCH=0: the file watchers can use all the FSEvents streams of macOS, and Flox then stops to activate.
+# - Model keys of the shell are removed: with one, PostHog can call a provider without the gateway and its limit.
+in_flox() (
+    cd "$ROOT" || exit 1
+    for name in $(compgen -e | grep -E '^(ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_API_KEY|CLAUDE|ORCA_)'); do unset "$name"; done
+    export GIT_CONFIG_GLOBAL=/dev/null POSTHOG_WATCH=0 HOGLI_SKIP_ZOMBIE_CHECK=1 POSTHOG_TELEMETRY_OPT_OUT=1
+    exec flox activate -- "$@" </dev/null
+)
+
+cmd_prepare() {
+    doctor_machine
+    [ "$KO" -eq 0 ] || die "$KO point(s) of the machine to fix first. Nothing was changed." 4
+    echo "Tools and packages (about 5 minutes the first time)…"
+    if ! in_flox true || ! packages_ready; then
+        echo "The first activation often fails on one package. Second try…"
+        if ! in_flox true || ! packages_ready; then
+            tail -n 20 "$ROOT"/.flox/cache/activation-error-logs/* 2>/dev/null
+            die "Flox does not activate. The full logs are in .flox/cache/activation-error-logs/"
+        fi
+    fi
+    if ! in_flox ./bin/download-mmdb || ! chmod 0755 "$ROOT/share/GeoLite2-City.mmdb"; then die "the GeoIP download failed"; fi
+    if [ -n "$(missing_images)" ]; then
+        echo "Docker images…"
+        services_compose pull || die "the image download failed: run 'sd prepare' again, it continues"
+    fi
+    echo "The checkout is ready. Next: sd key, sd gateway, sd env, sd start, sd configure"
+}
+
+# ── Settings ────────────────────────────────────────────────────────
+
+# The Rust services do not have the defaults of Django, so each value is explicit.
+wanted_env() {
+    echo "AI_GATEWAY_URL=$GATEWAY/v1"
+    echo "AI_GATEWAY_API_KEY=$(sed -n 's/.*"AI_GATEWAY_API_KEY", "\(phs_[^"]*\)".*/\1/p' "$ROOT/posthog/settings/web.py")"
+    echo "SANDBOX_PROVIDER=docker"
+    echo "SANDBOX_AI_GATEWAY_URL=$GATEWAY"
+    echo "SANDBOX_AI_GATEWAY_MINT_KEY=local"
+    echo "SANDBOX_AI_GATEWAY_PRODUCTS=$(echo "$PRODUCTS" | tr ' ' ',')"
+}
+
+env_value() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -1; }
+
+# add_products <list>: completes a comma-separated list with the agent products that it does not contain.
+add_products() {
+    local list="$1" p
+    for p in $PRODUCTS; do
+        case ",$list," in *",$p,"*) ;; *) list="$list,$p" ;; esac
+    done
+    echo "$list"
+}
+
+# missing_env <file>: the settings that the file does not define.
+missing_env() {
+    local key value have
+    wanted_env | while IFS='=' read -r key value; do
+        have="$(env_value "$key" "$1")"
+        [ -n "$have" ] || printf '%s ' "$key"
+        [ "$key" != SANDBOX_AI_GATEWAY_PRODUCTS ] || [ -z "$have" ] || [ "$(add_products "$have")" = "$have" ] || printf '%s (incomplete) ' "$key"
+    done
+}
+
+# set_env <key> <value> <file>
+set_env() {
+    touch "$3"
+    KEY="$1" VALUE="$2" awk '
+        index($0, ENVIRON["KEY"] "=") == 1 { if (!done++) print ENVIRON["KEY"] "=" ENVIRON["VALUE"]; next }
+        { print }
+        END { if (!done) print ENVIRON["KEY"] "=" ENVIRON["VALUE"] }' "$3" | write_private "$3"
+}
+
+# merge_env <file>: adds what is missing and keeps each line that exists.
+merge_env() {
+    local key value have
+    wanted_env | while IFS='=' read -r key value; do
+        have="$(env_value "$key" "$1")"
+        if [ -z "$have" ]; then
+            set_env "$key" "$value" "$1"
+        elif [ "$key" = SANDBOX_AI_GATEWAY_PRODUCTS ]; then
+            set_env "$key" "$(add_products "$have")" "$1"
+        elif [ "$key" != SANDBOX_AI_GATEWAY_MINT_KEY ] && [ "$have" != "$value" ]; then
+            echo "sd: $key keeps your own value. Self-driving was tested with: $value" >&2
+        fi
+    done
+}
+
+cmd_env() {
+    merge_env "$ROOT/.env.local"
+    echo ".env.local is complete. PostHog reads it at start: if it already runs, run 'sd stop', then 'sd start'."
+}
+
+cmd_github_app() {
+    [ $# -eq 3 ] || die "usage: sd github-app <client-id> <slug> <private-key.pem>, with the client secret on the standard input"
+    local secret pem kind body key
+    [ -f "$ROOT/.env" ] || die "no .env yet: run 'sd prepare' first"
+    secret="$(read_secret 'Client secret')"
+    [ -n "$secret" ] || die "no client secret on the standard input"
+    # A vault can return the key on one line: rebuild the 64-character lines that the format requires.
+    pem="$(tr '\n' ' ' <"$3")" || exit 1
+    kind="$(printf '%s' "$pem" | sed -n 's/.*-----BEGIN \([A-Z ]*PRIVATE KEY\)-----.*/\1/p')"
+    [ -n "$kind" ] || die "$3 is not a PEM private key"
+    body="$(printf '%s' "$pem" | sed 's/.*-----BEGIN [A-Z ]*-----//; s/-----END.*//' | tr -d '[:space:]' | fold -w 64)"
+    key="$(printf -- '-----BEGIN %s-----\n%s\n-----END %s-----' "$kind" "$body" "$kind")"
+    printf '%s\n' "$key" | /usr/bin/openssl rsa -noout -check >/dev/null 2>&1 || die "$3 is not a valid RSA private key"
+    set_env GITHUB_APP_CLIENT_ID "$1" "$ROOT/.env"
+    set_env GITHUB_APP_SLUG "$2" "$ROOT/.env"
+    set_env GITHUB_APP_CLIENT_SECRET "$secret" "$ROOT/.env"
+    set_env GITHUB_APP_PRIVATE_KEY "\"$(printf '%s\n' "$key" | awk '{ printf "%s\\n", $0 }')\"" "$ROOT/.env"
+    echo "The GitHub App is in .env (ignored by git). Delete $3. Next: sd stop, sd start, sd connect-github"
+}
+
+# ── PostHog ─────────────────────────────────────────────────────────
+
+# own_pids <root>: from a `pid ppid command` table, the process trees that this checkout started.
+# A tree starts at a child of launchd that runs a program of the checkout, or a Nix program on a file of the checkout.
+# The editors, shells and agents that work in the checkout are not in these trees.
+own_pids() {
+    awk -v root="$1/" '
+        { pid[NR] = $1; parent[$1] = $2 }
+        $2 == 1 && $3 !~ /(flox|sccache)[^\/]*$/ && (index($3, root) == 1 || (index($3, "/nix/") == 1 && index($0, root))) { own[$1] = 1 }
+        END {
+            for (i = 1; i <= NR; i++) {
+                p = pid[i]
+                for (d = 0; d < 50 && p > 1 && !(p in own); d++) p = parent[p]
+                if (p in own) print pid[i]
+            }
+        }'
+}
+
+processes() { ps -axo pid=,ppid=,command= | own_pids "$ROOT"; }
+
+# Loads the env files that bin/start loads, in the same order, because Flox loads only .env.
+cmd_manage() (
+    cd "$ROOT" || exit 1
+    for f in .env.local .env.development .env.services; do
+        [ -f "$f" ] || continue
+        while IFS='=' read -r k v || [ -n "$k" ]; do
+            if [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!k+x} ]]; then export "$k=$v"; fi
+        done <"$f"
+    done
+    in_flox python manage.py "$@"
+)
+
+# python_file <file>: runs a file of this folder in the Django shell. It prints only the lines that start with "SD ".
+python_file() {
+    local out code
+    out="$(cmd_manage shell -c "$(cat "$HERE/$1")" 2>&1)"
+    code=$?
+    printf '%s\n' "$out" | sed -n 's/^SD //p'
+    [ "$code" -eq 0 ] || printf '%s\n' "$out" | grep -v '^SD ' | tail -5 >&2
+    return "$code"
+}
+
+phrocs() { (cd "$ROOT" && ./tools/phrocs/dist/phrocs "$@" </dev/null); }
+
+# crashed <seconds>: waits until each process is ready or stopped, then prints the unexpected stops.
+crashed() {
+    local out name
+    out="$(phrocs wait --timeout "$1" --json 2>/dev/null)"
+    case "$out" in *crashed*) ;; *) return 0 ;; esac
+    for name in $(printf '%s' "$out" | sed -n 's/.*"procs":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' ' '); do
+        case " $KNOWN_CRASHES " in *" $name "*) ;; *) printf '%s ' "$name" ;; esac
+    done
+}
+
+last_log() { (cd "$LOGS" && ls -t | head -1); }
+
+launch() {
+    local minutes="$1" i
+    in_flox hogli start -d >"$LOGS/sd-start.log" 2>&1 || { tail -n 20 "$LOGS/sd-start.log" >&2 && die "PostHog did not start"; }
+    for i in $(seq $((minutes * 6))); do
+        healthy && return 0
+        [ $((i % 6)) -ne 0 ] || echo "$((i / 6)) min, last active log: $(last_log)"
+        sleep 10
+    done
+    tail -n 20 "$LOGS/$(last_log)" >&2
+    die "no answer on $HEALTH after $minutes minutes. Logs: $LOGS"
+}
+
+cmd_start() {
+    local minutes=10 failed
+    if healthy && [ -n "$(processes)" ]; then
+        echo "PostHog already runs: http://localhost:8010"
+        return
+    fi
+    cmd_doctor || exit 1
+    mkdir -p "$LOGS"
+    if ! grep -q -- '- ai-gateway' "$ROOT/.posthog/.generated/mprocs.yaml" 2>/dev/null; then
+        # shellcheck disable=SC2086
+        in_flox hogli dev:apply $INTENTS --exclude ai-gateway || die "the service selection failed"
+    fi
+    if [ ! -f "$STARTED" ]; then
+        minutes=45
+        echo "First start: up to 45 minutes (database migrations, Rust build)."
+    fi
+    launch "$minutes"
+    if [ ! -f "$STARTED" ]; then
+        failed="$(crashed 300)"
+        if [ -n "$failed" ]; then
+            echo "Stopped during the migrations: $failed. One restart…"
+            cmd_stop
+            launch 10
+        fi
+        touch "$STARTED"
+    fi
+    echo "PostHog runs: http://localhost:8010"
+}
+
+stop_pids() {
+    local pids="$1" signal
+    for signal in TERM TERM KILL; do
+        pids="$(ps -o pid= -p "$(echo "$pids" | xargs | tr ' ' ',')" 2>/dev/null)"
+        [ -n "$pids" ] || break
+        # shellcheck disable=SC2086
+        kill -s "$signal" $pids 2>/dev/null
+        sleep 5
+    done
+}
+
+cmd_stop() {
+    local pids
+    pids="$(processes)"
+    if [ -z "$pids" ]; then
+        echo "PostHog does not run from this checkout."
+        return
+    fi
+    phrocs stop --timeout 60
+    # phrocs can leave children. Only the processes seen before the stop are killed.
+    stop_pids "$pids"
+    echo "PostHog is stopped. The Docker services keep running."
+}
+
+# ── Self-driving ────────────────────────────────────────────────────
+
+cmd_configure() {
+    local scouts
+    case "${1:-}" in
+        '') scouts=keep ;;
+        --scouts) scouts=on ;;
+        --no-scouts) scouts=off ;;
+        *) die "usage: sd configure [--scouts|--no-scouts]" ;;
+    esac
+    healthy || die "PostHog does not run: sd start"
+    if ! cmd_manage shell -c 'from posthog.models import Team; print("SD", Team.objects.filter(id=1).exists())' 2>/dev/null | grep -q '^SD True'; then
+        echo "Demo project (about 8 minutes)…"
+        cmd_manage generate_demo_data --skip-flag-sync >"$LOGS/sd-demo.log" 2>&1 || { tail -n 20 "$LOGS/sd-demo.log" >&2 && die "the demo data failed"; }
+    fi
+    cmd_manage setup_background_agents >"$LOGS/sd-agents.log" 2>&1 || { tail -n 20 "$LOGS/sd-agents.log" >&2 && die "the agent setup failed"; }
+    SD_SCOUTS="$scouts" python_file configure_project.py || die "the project configuration failed"
+    echo "Open $INBOX (test@posthog.com / 12345678)"
+}
+
+cmd_connect_github() { SD_ACCOUNT="${1:-}" python_file connect_github.py; }
+
+cmd_emit_ticket() {
+    [ -f "${1:-}" ] || die "usage: sd emit-ticket <file.json>, with the keys identifier, title, description and url"
+    SD_TICKET="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")" python_file emit_ticket.py
+}
+
+# verdict <run spend> <limit> <status> <pull request URL>
+verdict() {
+    if [ -n "$4" ]; then
+        echo finished
+        return
+    fi
+    case "$3" in
+        ready | pending_input | monitoring | resolved | completed) echo finished ;;
+        failed | cancelled | suppressed | closed | deleted) echo failed ;;
+        *) LC_ALL=C awk -v s="$1" -v m="$2" 'BEGIN { print (s > m ? "spend" : "continue") }' ;;
+    esac
+}
+
+cmd_cancel() {
+    # A run that stays open after this one keeps its sandbox: `docker ps --filter name=task-sandbox`.
+    SD_REPORT="${1:-}" python_file cancel_runs.py || die "PostHog did not cancel the runs"
+    echo "The agent runs are cancelled. Their sandboxes stop in the next minute."
+}
+
+cmd_watch() {
+    local max="${1:-}" report="${2:-}" since start now used state end
+    case "$max" in '' | *[!0-9.]*) die "usage: sd watch <max-usd> [report-id]" ;; esac
+    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    start="$(spend)" || die "the gateway does not run: sd gateway"
+    end=$((SECONDS + 3600))
+    while [ "$SECONDS" -lt "$end" ]; do
+        now="$(spend)" || now="$start"
+        used="$(LC_ALL=C awk -v a="$now" -v b="$start" 'BEGIN { printf "%.2f", a - b }')"
+        state="$(SD_REPORT="$report" SD_SINCE="$since" python_file run_state.py 2>/dev/null | tail -1)"
+        echo "$(date +%H:%M:%S) this run: $used of $max USD | total: $(cmd_spend) | ${state:-state unknown}"
+        case "$(verdict "$used" "$max" "$(echo "$state" | cut -d'|' -f1)" "$(echo "$state" | cut -d'|' -f2)")" in
+            finished) return 0 ;;
+            failed) return 1 ;;
+            spend)
+                echo "The limit of this run is reached."
+                cmd_cancel "$(echo "$state" | cut -d'|' -f3)"
+                return 2
+                ;;
+        esac
+        sleep 30
+    done
+    echo "No result after 60 minutes. The agents can still run: use 'sd watch' again, or 'sd cancel'."
+    return 3
+}
+
+usage() {
+    cat <<'HELP'
+sd doctor                            check the machine and the checkout, change nothing
+sd prepare                           download the tools, packages and Docker images of the checkout
+sd key                               save the Gemini key, read from the standard input
+sd gateway [limit-usd]               start or update the model gateway (30-day limit, 30 USD by default)
+sd spend                             show the spend and the limit
+sd env                               complete .env.local
+sd start | sd stop                   start or stop PostHog (the Docker services keep running)
+sd manage <args>                     run manage.py with the settings of the running app
+sd configure                         prepare project 1: demo data, flags, signal sources, scouts off
+sd configure --scouts|--no-scouts    turn the scheduled scouts on or off (each run costs money)
+sd github-app <id> <slug> <pem>      save the GitHub App, client secret on the standard input
+sd connect-github [account]          connect the existing installation of the App to project 1
+sd emit-ticket <file.json>           send one real ticket to self-driving
+sd watch <max-usd> [report-id]       follow the next report, or the implementation of a report
+                                     exit: 0 finished, 1 failed, 2 limit reached and run stopped, 3 time limit
+sd cancel [report-id]                stop the agent runs of one report, or of the whole project
+HELP
+}
+
+main() {
+    local cmd="${1:-help}"
+    [ $# -eq 0 ] || shift
+    case "$cmd" in
+        doctor | prepare | key | gateway | spend | env | start | stop | manage | configure | watch | cancel) "cmd_$cmd" "$@" ;;
+        github-app) cmd_github_app "$@" ;;
+        connect-github) cmd_connect_github "$@" ;;
+        emit-ticket) cmd_emit_ticket "$@" ;;
+        help | -h | --help) usage ;;
+        *) usage >&2 && exit 64 ;;
+    esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi

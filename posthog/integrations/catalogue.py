@@ -30,6 +30,7 @@ KINDS: Mapping[str, KindSpec] = {
     "azure-blob": KindSpec(label="Azure Blob Storage", default=_CREDENTIALS),
     "bing-ads": KindSpec(label="Bing Ads", default=_OAUTH),
     "clickup": KindSpec(label="ClickUp", default=_OAUTH, others=frozenset({_TOKEN, _CREDENTIALS})),
+    "cloud-ex-machina": KindSpec(label="Cloud ex Machina", default=_OAUTH),
     "customerio-app": KindSpec(label="Customer.io App API", default=_TOKEN),
     "customerio-track": KindSpec(label="Customer.io Track API", default=_TOKEN),
     "customerio-webhook": KindSpec(label="Customer.io webhook", default=_TOKEN),
@@ -57,6 +58,9 @@ KINDS: Mapping[str, KindSpec] = {
     "linkedin-ads": KindSpec(label="LinkedIn Ads", default=_OAUTH),
     "meta-ads": KindSpec(label="Meta Ads", default=_OAUTH),
     "motherduck": KindSpec(label="MotherDuck", default=_CREDENTIALS),
+    # The data warehouse Notion source registered this kind first, with `credentials` as its default.
+    # Its rows store no auth type, so the default must stay `credentials`.
+    "notion": KindSpec(label="Notion", default=_CREDENTIALS, others=frozenset({_TOKEN})),
     "pardot": KindSpec(label="Pardot", default=_OAUTH, others=frozenset({_CREDENTIALS})),
     "pinterest-ads": KindSpec(label="Pinterest Ads", default=_OAUTH),
     "postgresql": KindSpec(label="PostgreSQL", default=_CREDENTIALS),

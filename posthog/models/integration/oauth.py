@@ -1,5 +1,6 @@
 """Generic OAuth connect/refresh dispatcher shared by every generic-OAuth integration kind."""
 
+import re
 import json
 import time
 import base64
@@ -24,7 +25,7 @@ from posthog.credentials_service.callers import CredentialsCaller
 from posthog.credentials_service.instance_settings import get_many_or_instance_settings
 from posthog.credentials_service.settings_fallback import get_many_or_settings
 from posthog.dataclasses import frozen
-from posthog.egress.slack.observability import record_slack_api_response
+from posthog.egress.slack.transport import slack_request
 from posthog.integrations.contracts import IntegrationPatch, IntegrationRecord
 from posthog.integrations.secret_reads import UndecryptedIntegrationSecretError
 from posthog.models.user import User
@@ -32,7 +33,7 @@ from posthog.plugins.plugin_server_api import reload_integrations_on_workers
 from posthog.schema_enums import SlackIntegrationScope, SlackIntegrationScopeInReview
 from posthog.scopes.oauth import OAUTH_SCOPES_SUPPORTED
 
-from . import apple_ads, common, model, refresh_tracking, row_writes
+from . import apple_ads, common, model, refresh_tracking, row_writes, tiktok_ads
 
 logger = structlog.get_logger(__name__)
 
@@ -337,6 +338,23 @@ def _salesforce_instance_host(instance_url: str | None) -> str | None:
     return f"https://{host}"
 
 
+def _cloud_ex_machina_api_url(api_url: str | None) -> str | None:
+    # Accept only an https host under .cloudexmachina.io, so a bad value can't make a sync send the token elsewhere.
+    if not api_url or not isinstance(api_url, str):
+        return None
+    try:
+        parsed = urlparse(api_url)
+        if parsed.scheme != "https" or parsed.port is not None or parsed.username or parsed.password:
+            return None
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return None
+    # Match the whole host, because urlparse keeps a backslash in it that an HTTP client reads as the end of the host.
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+cloudexmachina\.io", host):
+        return None
+    return f"https://{host}{parsed.path.rstrip('/')}"
+
+
 # Kinds authorized against Salesforce's OAuth server, so they share its quirks: the token
 # response often omits expires_in, and refresh/revoke must go to the org's own instance host
 # rather than the hardcoded login host (sandbox orgs reject the prod endpoints).
@@ -590,6 +608,11 @@ OAUTH_CLIENT_CREDENTIAL_KEYS: dict[str, _ClientCredentialKeys] = {
         client_secret="RESEND_APP_CLIENT_SECRET",
         not_configured="Resend app not configured",
     ),
+    "cloud-ex-machina": _ClientCredentialKeys(
+        client_id="CLOUD_EX_MACHINA_APP_CLIENT_ID",
+        client_secret="CLOUD_EX_MACHINA_APP_CLIENT_SECRET",
+        not_configured="Cloud ex Machina app not configured",
+    ),
 }
 
 # Legacy OAuth client credentials kept alive during an app or secret rotation. Refreshes fall back
@@ -633,8 +656,11 @@ class OauthIntegration:
         "stripe",
         "resend",
         "youtube-analytics",
+        "cloud-ex-machina",
     ]
     integration: model.Integration
+
+    cloud_ex_machina_api_url = staticmethod(_cloud_ex_machina_api_url)
 
     def __str__(self) -> str:
         return f"OauthIntegration(integration={self.integration.id}, kind={self.integration.kind}, team={self.integration.team_id})"
@@ -725,6 +751,7 @@ class OauthIntegration:
         if kind == "slack":
             return OauthConfig(
                 authorize_url="https://slack.com/oauth/v2/authorize",
+                # nosemgrep: vendor-api-hosts-go-through-egress -- a config value that sends nothing; the code exchange and the token refresh both go through slack_request
                 token_url="https://slack.com/api/oauth.v2.access",
                 scope=posthog_slack_scope(),
                 id_path="team.id",
@@ -786,7 +813,8 @@ class OauthIntegration:
                         "crm.objects.products.read crm.objects.invoices.read crm.objects.orders.read "
                         "crm.objects.subscriptions.read crm.objects.commercepayments.read "
                         "crm.objects.forecasts.read conversations.read crm.objects.users.read "
-                        "settings.users.teams.read marketing.campaigns.read"
+                        "settings.users.teams.read marketing.campaigns.read crm.objects.goals.read "
+                        "crm.objects.marketing_events.read account-info.security.read cms.blogs.blog_posts.read"
                     )
                 },
                 id_path="hub_id",
@@ -950,7 +978,8 @@ class OauthIntegration:
                 # Linear skips its approval screen once the app is authorized, and that screen holds
                 # the only workspace switcher, so without `prompt=consent` a person with more than
                 # one workspace can never connect anything but the first one.
-                additional_authorize_params={"actor": "application", "prompt": "consent"},
+                # `app` replaces `actor=application`, which Linear deprecated and refuses for newer apps.
+                additional_authorize_params={"actor": "app", "prompt": "consent"},
                 token_url="https://api.linear.app/oauth/token",
                 token_info_url="https://api.linear.app/graphql",
                 token_info_graphql_query="{ viewer { organization { id name urlKey } } }",
@@ -1090,6 +1119,17 @@ class OauthIntegration:
                 scope="searchads",
                 id_path="apple_ads_account_id",
                 name_path="apple_ads_account_name",
+            )
+        elif kind == "cloud-ex-machina":
+            host = settings.CLOUD_EX_MACHINA_OAUTH_HOST.rstrip("/")
+            return OauthConfig(
+                authorize_url=f"{host}/v1/tenant/oauth/apps/authorize",
+                token_url=f"{host}/v1/tenant/oauth/apps/token",
+                token_revoke_url=f"{host}/v1/tenant/oauth/apps/revoke",
+                scope="opportunities:read",
+                pkce=True,
+                id_path="api_url",
+                name_path="organization_name",
             )
 
         raise NotImplementedError(f"Oauth config for kind {kind} not implemented")
@@ -1252,32 +1292,34 @@ class OauthIntegration:
                 timeout=10,
             )
         else:
-            redirect_uri = OauthIntegration.redirect_uri(kind)
-            res = requests.post(
-                oauth_config.token_url,
-                data={
-                    "client_id": client.client_id,
-                    "client_secret": client.client_secret,
-                    "code": params["code"],
-                    "redirect_uri": redirect_uri,
-                    "grant_type": "authorization_code",
-                    **({"code_verifier": code_verifier} if code_verifier else {}),
-                },
-                timeout=10,
-                # allow_redirects=False so a misconfigured/compromised token endpoint can't 30x us
-                # into resending client_secret + authorization code to another origin.
-                allow_redirects=False,
-            )
-
-        if kind == "slack":
-            record_slack_api_response(
-                res,
-                source="oauth",
-                workspace_id=None,
-                app_id="posthog",
-                method="POST",
-                endpoint="oauth.v2.access",
-            )
+            token_request_data = {
+                "client_id": client.client_id,
+                "client_secret": client.client_secret,
+                "code": params["code"],
+                "redirect_uri": OauthIntegration.redirect_uri(kind),
+                "grant_type": "authorization_code",
+                **({"code_verifier": code_verifier} if code_verifier else {}),
+            }
+            # Neither call follows a redirect (slack_request refuses them itself), so a misconfigured or
+            # compromised token endpoint can't 30x us into resending client_secret + authorization code
+            # to another origin.
+            if kind == "slack":
+                res = slack_request(
+                    "POST",
+                    "/oauth.v2.access",
+                    source="oauth",
+                    endpoint="oauth.v2.access",
+                    app_id="posthog",
+                    data=token_request_data,
+                    timeout=10,
+                )
+            else:
+                res = requests.post(
+                    oauth_config.token_url,
+                    data=token_request_data,
+                    timeout=10,
+                    allow_redirects=False,
+                )
 
         try:
             config: dict = res.json()
@@ -1397,6 +1439,14 @@ class OauthIntegration:
 
         integration_id = common.dot_get(config, oauth_config.id_path)
 
+        if kind == "cloud-ex-machina":
+            integration_id = _cloud_ex_machina_api_url(integration_id)
+            if not integration_id:
+                raise ValidationError(
+                    "Cloud ex Machina didn't return a valid API URL. Please try again, and contact Cloud ex Machina support if it keeps happening."
+                )
+            config["api_url"] = integration_id
+
         # Bing Ads id_token is a JWT, extract user ID from it
         if kind == "bing-ads" and not integration_id:
             try:
@@ -1514,8 +1564,8 @@ class OauthIntegration:
             config["region"] = region
             integration_id = f"{region}:{integration_id}"
             # Persist the resource scopes the target actually granted (obj:action only, dropping the
-            # openid/email identity scopes). The connection proxy uses this to require a caller's own
-            # token to cover these scopes before it will wield the connection's grant.
+            # openid/email identity scopes). The connection proxy sends the target only the scopes that
+            # both this grant and the caller's own token hold.
             config["granted_scopes"] = sorted({s for s in (config.get("scope") or "").split() if ":" in s})
 
         # TikTok can complete OAuth without the user granting any advertiser account, leaving
@@ -1540,6 +1590,7 @@ class OauthIntegration:
             data = config.pop("data", {})
             # Move other data fields to main config for TikTok
             config.update(data)
+            config = tiktok_ads.config_with_string_ids(config)
             # Best-effort: fetch who authorized this, so it isn't listed as a row of advertiser ids.
             try:
                 user_res = requests.get(
@@ -1643,11 +1694,11 @@ class OauthIntegration:
                 revoke_url = f"{allowed_host}/services/oauth2/revoke"
 
         data = {"token": token}
-        if self.integration.kind == "resend":
-            # Resend registers PostHog as a confidential client (token_endpoint_auth_method=
-            # client_secret_post) and requires client authentication on revocation. Without it
-            # the endpoint rejects the request and the grant survives the disconnect. The hint
-            # tells the provider which token type it received (RFC 7009).
+        if self.integration.kind in ("resend", "cloud-ex-machina"):
+            # Resend and Cloud ex Machina register PostHog as a confidential client
+            # (token_endpoint_auth_method=client_secret_post) and require client authentication on
+            # revocation. Without it the endpoint rejects the request and the grant survives the
+            # disconnect. The hint tells the provider which token type it received (RFC 7009).
             client = self.client_credentials_for_kind(self.integration.kind, region)
             data["client_id"] = client.client_id
             data["client_secret"] = client.client_secret
@@ -1775,6 +1826,22 @@ class OauthIntegration:
             if res.status_code == 200:
                 return res
             return requests.post(APPLE_ADS_REFRESH_TOKEN_FALLBACK_URL, data=body, timeout=10, allow_redirects=False)
+        elif kind == "slack":
+            # Same endpoint as the code exchange, so the Slack app secret goes through the Slack egress domain.
+            return slack_request(
+                "POST",
+                "/oauth.v2.access",
+                source="oauth_refresh",
+                endpoint="oauth.v2.access",
+                app_id="posthog",
+                data={
+                    "client_id": client.client_id,
+                    "client_secret": client.client_secret,
+                    "refresh_token": refresh_token,
+                    "grant_type": "refresh_token",
+                },
+                timeout=10,
+            )
         else:
             token_url = oauth_config.token_url
             # Salesforce sandbox integrations are stored under the production kind (the sandbox

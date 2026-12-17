@@ -34,6 +34,7 @@ from products.warehouse_sources.backend.temporal.data_imports.sources.bigquery.b
     BIGQUERY_RESOURCES_EXCEEDED_ERROR,
     BIGQUERY_SERVICE_ACCOUNT_NOT_FOUND_ERROR,
     BIGQUERY_TOKEN_RESPONSE_ERROR,
+    BIGQUERY_UNSUPPORTED_CURSOR_ERROR,
     BIGQUERY_VPC_SERVICE_CONTROLS_ERROR,
     BigQueryImplementation,
     build_destination_table_prefix,
@@ -329,6 +330,11 @@ class BigQuerySource(SQLSource[BigQuerySourceConfig]):
             "iam.serviceAccounts.getAccessToken' denied": BIGQUERY_IMPERSONATION_PERMISSION_ERROR,
             "iam.serviceAccounts.getAccessToken\\' denied": BIGQUERY_IMPERSONATION_PERMISSION_ERROR,
             BIGQUERY_OWNERSHIP_UNVERIFIED_ERROR_PREFIX: None,
+            # Raised while building the sync query from the schema's own settings, so the same
+            # settings fail the same way on every retry. `None` keeps the column name in the message.
+            BIGQUERY_UNSUPPORTED_CURSOR_ERROR: BIGQUERY_UNSUPPORTED_CURSOR_ERROR,
+            "Invalid SQL identifier": None,
+            "Identifier may not be empty": None,
             # Matched on the stable wording, not the volatile vpcServiceControlsUniqueIdentifier.
             "VPC Service Controls": BIGQUERY_VPC_SERVICE_CONTROLS_ERROR,
             # Writing query results into the `__posthog_import_...` temp tables PostHog creates
@@ -374,6 +380,12 @@ class BigQuerySource(SQLSource[BigQuerySourceConfig]):
             # Deterministic IAM config problem; retrying can't grant the permission. Matched on the
             # stable permission name, not the volatile project/location/connection id.
             "bigquery.connections.use": "BigQuery denied access to a BigQuery connection that a table or view being synced depends on (used for federated queries or external/BigLake tables). Please grant your service account the bigquery.connections.use permission (for example the BigQuery Connection User role) on that connection, then reconnect the source.",
+            # An external table backed by a Google Sheet or Drive file fails with "Access Denied:
+            # BigQuery BigQuery: Permission denied while getting Drive credentials" when the file is
+            # not shared with the service account. We already request the Drive scope
+            # (`BIGQUERY_SCOPES`), so the fix is Drive sharing, not an IAM role. Keep this key above
+            # "Access Denied:" or the customer is told to grant Data Viewer, which can't share a file.
+            "Permission denied while getting Drive credentials": "BigQuery couldn't read a table backed by a Google Sheet or Google Drive file because that file isn't shared with your service account. Share the file with your service account's email address (Viewer access is enough), or stop syncing that table, then reconnect the source.",
             # BigQuery prefixes every IAM/permission failure with "Access Denied:" — e.g.
             # "Access Denied: Table <id>: Permission bigquery.tables.getData denied on table <id>
             # (or it may not exist).". The matched string above only covers the REST client's

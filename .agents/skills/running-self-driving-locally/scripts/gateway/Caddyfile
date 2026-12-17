@@ -1,0 +1,45 @@
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	log {
+		format json
+	}
+
+	handle /livez {
+		respond 200
+	}
+
+	handle /v1/tokens/revoke {
+		header Content-Type application/json
+		respond `{"revoked":true}` 200
+	}
+
+	handle /v1/models {
+		header Content-Type application/json
+		respond `{"data":[{"id":"claude-opus-5-5","owned_by":"anthropic","allowed":true},{"id":"claude-sonnet-5-5","owned_by":"anthropic","allowed":true},{"id":"claude-sonnet-5","owned_by":"anthropic","allowed":true},{"id":"gpt-6-luna","owned_by":"openai","allowed":true},{"id":"gpt-6-sol","owned_by":"openai","allowed":true},{"id":"gpt-6.1-terra","owned_by":"openai","allowed":true},{"id":"deepseek-ai/deepseek-v4.1-flash-1017-fast","owned_by":"baseten","allowed":true}]}` 200
+	}
+
+	handle /v1/tokens {
+		header Content-Type application/json
+		respond `{"token":"phe_stub_local"}` 201
+	}
+
+	@llm path /v1/messages /v1/messages/* /v1/chat/completions* /v1/responses* /v1/embeddings*
+	handle @llm {
+		reverse_proxy ph-litellm:4000 {
+			header_up -X-Api-Key
+			header_up -Anthropic-Beta
+			header_up Authorization "Bearer {env.LITELLM_MASTER_KEY}"
+			header_down -Request-Id
+			header_down -X-Request-Id
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond "gateway-stub: unknown route" 404
+	}
+}

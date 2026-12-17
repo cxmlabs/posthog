@@ -26,13 +26,14 @@ import structlog
 from posthog.dataclasses import frozen
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
+from products.signals.backend.contracts import ASSESSMENT_VERDICT_MIN_SOAK_HOURS, ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.models import (
     SignalActorKind,
     SignalReport,
     SignalReportCheck,
     SignalReportMonitoringAttempt,
 )
-from products.signals.backend.report_check_agent import agent_check_lane_available
+from products.signals.backend.report_check_agent import agent_check_lane_available, source_check_skill_name
 from products.signals.backend.report_check_artefacts import write_check_cancelled, write_check_scheduled
 from products.signals.backend.report_check_execution import resolve_check_query
 from products.signals.backend.report_check_monitoring import MONITORING_ERROR_RETRY_AFTER
@@ -231,6 +232,17 @@ def _without_unrunnable_agent_specs(report: SignalReport, specs: list[CheckSpec]
     return kept
 
 
+def _with_source_skill_name(spec: CheckSpec, source_products: Sequence[str]) -> CheckSpec:
+    if spec.kind != SignalReportCheck.Kind.AGENT:
+        return spec
+    skill_name = spec.config.get("skill_name") or source_check_skill_name(source_products)
+    if skill_name is not None and skill_name != spec.config.get("skill_name"):
+        spec = spec.model_copy(update={"config": {**spec.config, "skill_name": skill_name}})
+    if skill_name == ASSESSMENT_VERDICT_SCOUT and spec.soak_hours < ASSESSMENT_VERDICT_MIN_SOAK_HOURS:
+        spec = spec.model_copy(update={"soak_hours": ASSESSMENT_VERDICT_MIN_SOAK_HOURS})
+    return spec
+
+
 def _stored_config(report: SignalReport, kind: str, config: dict) -> dict:
     try:
         parsed = parse_check_config(kind, config)
@@ -351,6 +363,7 @@ def create_checks_from_specs(
     checks_snapshot: dict[str, str] | None = None,
     monitoring_definitions_visible: bool | None = None,
     reconcile: bool = True,
+    source_products: Sequence[str] = (),
 ) -> CheckReconciliation:
     """Reconcile a successful verification turn with the report's open checks.
 
@@ -358,6 +371,7 @@ def create_checks_from_specs(
     replacements start unapproved. If a new spec cannot be stored, the transaction rolls back and
     leaves the old checks running.
     """
+    specs = [_with_source_skill_name(spec, source_products) for spec in specs]
     runnable_specs = _without_unrunnable_agent_specs(report, specs)
     if specs and not runnable_specs:
         return CheckReconciliation(applied=False, created=[])

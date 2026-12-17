@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch
 
 from django.test import override_settings
 
@@ -43,3 +44,10 @@ class TestIsValidSandboxUrl:
     @override_settings(HOGLAND_API_URL="https://hogland.prod-us.posthog.dev:8443")
     def test_hogland_origin_match_includes_port(self, url, expected):
         assert TaskRunViewSet._is_valid_sandbox_url(url) is expected
+
+    @pytest.mark.parametrize("accepted", [True, False])
+    def test_sandbox_pod_url_follows_the_cluster_check(self, accepted):
+        with patch(
+            "products.tasks.backend.logic.services.agent_command.is_kubernetes_sandbox_url", return_value=accepted
+        ):
+            assert TaskRunViewSet._is_valid_sandbox_url("http://10.8.0.12:8080") is accepted

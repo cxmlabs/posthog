@@ -71,6 +71,14 @@ class ToolPreset(LabeledStrEnum):
     SUPPORT_NOTES = "support_notes", "Support notes"
 
 
+class SlackScoutGoal(LabeledStrEnum):
+    # What a Slack channel scout reports. Each goal has its own preset text in `slack_channel_scouts.py`.
+    PROBLEMS = "problems", "Problems and requests"
+    HIGHLIGHTS = "highlights", "Highlights and announcements"
+    UNANSWERED_QUESTIONS = "unanswered_questions", "Unanswered questions"
+    CUSTOM = "custom", "Custom"
+
+
 class SuggestedSourceProduct(LabeledStrEnum):
     # Products a report can suggest the team turn on because the report would have had better
     # evidence with them. Each value must equal a `ProductKey` whose data freshness spec says
@@ -185,6 +193,8 @@ class SignalSourceProduct(StrEnum):
     AWS_GUARDDUTY = "aws_guardduty"
     AWS_INSPECTOR = "aws_inspector"
     MICROSOFT_DEFENDER_CLOUD_APPS = "microsoft_defender_cloud_apps"
+    # Cloud cost findings
+    CLOUD_EX_MACHINA = "cloud_ex_machina"
     # Issue trackers / project management
     CLICKUP = "clickup"
     WRIKE = "wrike"
@@ -402,6 +412,7 @@ SIGNAL_SOURCE_PRODUCT_LABELS: dict[SignalSourceProduct, str] = {
     SignalSourceProduct.AWS_GUARDDUTY: "AWS GuardDuty",
     SignalSourceProduct.AWS_INSPECTOR: "AWS Inspector",
     SignalSourceProduct.MICROSOFT_DEFENDER_CLOUD_APPS: "Microsoft Defender for Cloud Apps",
+    SignalSourceProduct.CLOUD_EX_MACHINA: "Cloud ex Machina",
     SignalSourceProduct.CLICKUP: "ClickUp",
     SignalSourceProduct.WRIKE: "Wrike",
     SignalSourceProduct.TRELLO: "Trello",

@@ -27,6 +27,17 @@ export const OrganizationIntegrationKindEnumApi = {
 } as const
 
 /**
+ * * `human` - Human
+ * * `service_account` - Service account
+ */
+export type UserTypeEnumApi = (typeof UserTypeEnumApi)[keyof typeof UserTypeEnumApi]
+
+export const UserTypeEnumApi = {
+    Human: 'human',
+    ServiceAccount: 'service_account',
+} as const
+
+/**
  * * `engineering` - Engineering
  * * `data` - Data
  * * `product` - Product Management
@@ -70,6 +81,11 @@ export interface UserBasicApi {
      * @nullable
      */
     distinct_id?: string | null
+    /** Whether this user is a human or a service account.
+     *
+     * * `human` - Human
+     * * `service_account` - Service account */
+    readonly type: UserTypeEnumApi
     /** @maxLength 150 */
     first_name?: string
     /** @maxLength 150 */
@@ -225,6 +241,7 @@ export interface PaginatedIntegrationConfigListApi {
  * * `azure-blob` - Azure Blob
  * * `bing-ads` - Bing Ads
  * * `clickup` - Clickup
+ * * `cloud-ex-machina` - Cloud Ex Machina
  * * `customerio-app` - Customerio App
  * * `customerio-track` - Customerio Track
  * * `customerio-webhook` - Customerio Webhook
@@ -252,6 +269,7 @@ export interface PaginatedIntegrationConfigListApi {
  * * `linkedin-ads` - Linkedin Ads
  * * `meta-ads` - Meta Ads
  * * `motherduck` - Motherduck
+ * * `notion` - Notion
  * * `pardot` - Pardot
  * * `pinterest-ads` - Pinterest Ads
  * * `postgresql` - Postgresql
@@ -283,6 +301,7 @@ export const IntegrationKindEnumApi = {
     AzureBlob: 'azure-blob',
     BingAds: 'bing-ads',
     Clickup: 'clickup',
+    CloudExMachina: 'cloud-ex-machina',
     CustomerioApp: 'customerio-app',
     CustomerioTrack: 'customerio-track',
     CustomerioWebhook: 'customerio-webhook',
@@ -310,6 +329,7 @@ export const IntegrationKindEnumApi = {
     LinkedinAds: 'linkedin-ads',
     MetaAds: 'meta-ads',
     Motherduck: 'motherduck',
+    Notion: 'notion',
     Pardot: 'pardot',
     PinterestAds: 'pinterest-ads',
     Postgresql: 'postgresql',
@@ -346,6 +366,7 @@ export interface IntegrationConfigCreateApi {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -373,6 +394,7 @@ export interface IntegrationConfigCreateApi {
      * * `linkedin-ads` - Linkedin Ads
      * * `meta-ads` - Meta Ads
      * * `motherduck` - Motherduck
+     * * `notion` - Notion
      * * `pardot` - Pardot
      * * `pinterest-ads` - Pinterest Ads
      * * `postgresql` - Postgresql
@@ -667,7 +689,7 @@ export interface EmailDomainStatusApi {
     status: EmailDomainSetupStatusEnumApi
     /** Whether the sender can send email. Set by email/verify once SES verifies the domain. */
     verified: boolean
-    /** When SES and DNS were read. Responses are cached for 10 seconds unless refresh is set. */
+    /** When SES and DNS were read. Responses are cached for 10 seconds unless refresh is set. When the project has checked too often, this is the time of the last recorded status. */
     checked_at: string
     /** The three setup steps, in order. */
     steps: EmailDomainStatusStepApi[]
@@ -1206,6 +1228,7 @@ export interface IntegrationAccessRequestApi {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -1233,6 +1256,7 @@ export interface IntegrationAccessRequestApi {
      * * `linkedin-ads` - Linkedin Ads
      * * `meta-ads` - Meta Ads
      * * `motherduck` - Motherduck
+     * * `notion` - Notion
      * * `pardot` - Pardot
      * * `pinterest-ads` - Pinterest Ads
      * * `postgresql` - Postgresql
@@ -1378,6 +1402,7 @@ export type IntegrationsListParams = {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -1405,6 +1430,7 @@ export type IntegrationsListParams = {
      * * `linkedin-ads` - Linkedin Ads
      * * `meta-ads` - Meta Ads
      * * `motherduck` - Motherduck
+     * * `notion` - Notion
      * * `pardot` - Pardot
      * * `pinterest-ads` - Pinterest Ads
      * * `postgresql` - Postgresql
@@ -1447,6 +1473,7 @@ export const IntegrationsListKind = {
     AzureBlob: 'azure-blob',
     BingAds: 'bing-ads',
     Clickup: 'clickup',
+    CloudExMachina: 'cloud-ex-machina',
     CustomerioApp: 'customerio-app',
     CustomerioTrack: 'customerio-track',
     CustomerioWebhook: 'customerio-webhook',
@@ -1474,6 +1501,7 @@ export const IntegrationsListKind = {
     LinkedinAds: 'linkedin-ads',
     MetaAds: 'meta-ads',
     Motherduck: 'motherduck',
+    Notion: 'notion',
     Pardot: 'pardot',
     PinterestAds: 'pinterest-ads',
     Postgresql: 'postgresql',
@@ -1522,7 +1550,7 @@ export type IntegrationsChannelsRetrieveParams = {
 
 export type IntegrationsEmailStatusRetrieveParams = {
     /**
-     * Skip the 10 second status cache and read SES and DNS again. Use it after changing DNS records.
+     * Skip the 10 second status cache and read SES and DNS again. Use it after changing DNS records. When the project has checked too often, it answers with the last recorded status.
      */
     refresh?: boolean
 }

@@ -97,6 +97,11 @@ def validate_sandbox_url(url: str) -> str | None:
     if settings.DEBUG and parsed.scheme == "http" and hostname in {"localhost", "127.0.0.1"}:
         return None
 
+    # A Kubernetes sandbox serves plain http on a private Pod IP. is_sandbox_pod_url confirms
+    # with the API server that the IP belongs to a sandbox Pod before the exemption applies.
+    if is_kubernetes_sandbox_url(url):
+        return None
+
     if parsed.scheme not in ALLOWED_SANDBOX_SCHEMES:
         return f"Scheme {parsed.scheme!r} not allowed"
 
@@ -142,6 +147,16 @@ def _is_loopback_host(hostname: str | None) -> bool:
         return ipaddress.ip_address(hostname).is_loopback
     except ValueError:
         return False
+
+
+def is_kubernetes_sandbox_url(sandbox_url: str) -> bool:
+    if (getattr(settings, "SANDBOX_PROVIDER", None) or "").lower() != "kubernetes":
+        return False
+    # Deferred: kubernetes_sandbox pulls in the kubernetes client, which every
+    # non-kubernetes caller of this module would otherwise pay for.
+    from products.tasks.backend.logic.services.kubernetes_sandbox import is_sandbox_pod_url  # noqa: PLC0415
+
+    return is_sandbox_pod_url(sandbox_url)
 
 
 def is_hogland_sandbox_url(sandbox_url: str | None) -> bool:

@@ -168,7 +168,12 @@ def build_emitter_outputs(
     outputs = []
     error_count = 0
     for record in records:
+        observed_at = record.get("_signal_observed_at")
+        if observed_at is not None:
+            record = {key: value for key, value in record.items() if key != "_signal_observed_at"}
         try:
+            if isinstance(observed_at, str):
+                observed_at = datetime.fromisoformat(observed_at)
             output = emitter(team_id, record)
         except Exception:
             logger.exception(
@@ -186,7 +191,11 @@ def build_emitter_outputs(
                     output,
                     extra={k: v.isoformat() if isinstance(v, datetime) else v for k, v in output.extra.items()},
                 )
-            outputs.append(dataclasses.replace(output, signal_id=output.signal_id or str(uuid4())))
+            outputs.append(
+                dataclasses.replace(
+                    output, signal_id=output.signal_id or str(uuid4()), observed_at=output.observed_at or observed_at
+                )
+            )
     return outputs, error_count
 
 
@@ -535,6 +544,7 @@ def _estimate_output_payload_bytes(output: SignalEmitterOutput) -> int:
                 "description": output.description,
                 "weight": output.weight,
                 "extra": output.extra,
+                "remediation": output.remediation.model_dump(mode="json") if output.remediation else None,
             },
         ).encode("utf-8")
     )
@@ -606,6 +616,7 @@ async def _emit_signals(
                     description=output.description,
                     weight=output.weight,
                     extra=output.extra,
+                    remediation=output.remediation,
                     idempotency_key=(
                         output.idempotency_key
                         if output.idempotency_key is not None
@@ -616,6 +627,7 @@ async def _emit_signals(
                     sync_with_source=sync_with_source,
                     source_match_signal_id=output.source_match_signal_id,
                     source_match_report_id=output.source_match_report_id,
+                    observed_at=output.observed_at,
                 )
                 if record_processed_outputs:
                     await _record_processed_outputs(team, [output], snapshot_at)

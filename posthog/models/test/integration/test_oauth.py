@@ -20,11 +20,14 @@ from django.test import SimpleTestCase, override_settings
 
 import jwt
 import requests
+import responses
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from parameterized import parameterized
+from prometheus_client import REGISTRY, generate_latest
 from rest_framework.exceptions import ValidationError
 
+from posthog.integrations.mirror.snapshot import snapshot_of
 from posthog.jwt import PosthogJwtAudience
 from posthog.models.integration import (
     CONFIG_LEGACY_OAUTH_CLIENT,
@@ -216,7 +219,7 @@ class TestOauthIntegrationModel(BaseTest):
             params = {k: v[0] for k, v in parse_qs(url.partition("?")[2]).items()}
 
             assert params["prompt"] == "consent"
-            assert params["actor"] == "application"
+            assert params["actor"] == "app"
 
     def test_authorize_url_google_calendar(self):
         with self.settings(**self.mock_settings):
@@ -291,6 +294,32 @@ class TestOauthIntegrationModel(BaseTest):
                 == challenge
             )
             assert cache.get("oauth_pkce_verifier/exchange_state_token") is None
+
+    def test_slack_code_exchange_is_recorded_by_the_slack_transport(self):
+        labels = {
+            "workspace_id": "",
+            "method": "POST",
+            "endpoint": "oauth.v2.access",
+            "status_code": "200",
+            "source": "oauth",
+        }
+        before = REGISTRY.get_sample_value("slack_api_requests_total", labels) or 0.0
+
+        with (
+            self.settings(SLACK_APP_CLIENT_ID="slack-client-id", SLACK_APP_CLIENT_SECRET="slack-client-secret"),
+            responses.RequestsMock() as slack,
+        ):
+            slack.post(
+                "https://slack.com/api/oauth.v2.access",
+                json={"ok": True, "access_token": "xoxb-secret-token", "team": {"id": "T123", "name": "Acme"}},
+            )
+            integration = OauthIntegration.integration_from_oauth_response(
+                "slack", self.team.id, self.user, {"code": "code", "state": "next=/projects/test"}
+            )
+
+        assert integration.integration_id == "T123"
+        assert REGISTRY.get_sample_value("slack_api_requests_total", labels) == before + 1
+        assert "xoxb-secret-token" not in generate_latest(REGISTRY).decode()
 
     @parameterized.expand(
         [
@@ -476,6 +505,34 @@ class TestOauthIntegrationModel(BaseTest):
                     self.user,
                     {"code": "code", "state": "next=/projects/test"},
                 )
+
+    @patch("posthog.models.integration.oauth.requests.post")
+    @patch("posthog.models.integration.oauth.requests.get")
+    def test_tiktok_ads_oauth_stores_advertiser_ids_as_strings(self, mock_get, mock_post):
+        with self.settings(**self.mock_settings):
+            mock_post.return_value.status_code = 200
+            mock_post.return_value.json.return_value = {
+                "code": 0,
+                "data": {
+                    "access_token": "FAKE_ACCESS_TOKEN",
+                    "advertiser_ids": [7123456789012345678, 7123456789012345679],
+                    "scope": [4, 5],
+                },
+            }
+            mock_get.return_value.json.return_value = {"code": 0, "data": {"email": "user@example.com"}}
+
+            integration = OauthIntegration.integration_from_oauth_response(
+                "tiktok-ads",
+                self.team.id,
+                self.user,
+                {"code": "code", "state": "next=/projects/test"},
+            )
+
+        stored = Integration.objects.get(id=integration.id)
+        assert stored.integration_id == "7123456789012345678,7123456789012345679"
+        assert stored.config["advertiser_ids"] == ["7123456789012345678", "7123456789012345679"]
+        assert stored.config["scope"] == [4, 5]
+        assert snapshot_of(stored).config["advertiser_ids"] == ["7123456789012345678", "7123456789012345679"]
 
     @patch("posthog.models.integration.oauth.requests.post")
     @patch("posthog.models.integration.oauth.requests.get")
@@ -725,6 +782,26 @@ class TestOauthIntegrationModel(BaseTest):
         )
         assert integration.sensitive_config["access_token"] == "REFRESHED_ACCESS_TOKEN"
         assert integration.sensitive_config["refresh_token"] == "ROTATED_REFRESH_TOKEN"
+
+    @patch("posthog.models.integration.oauth.reload_integrations_on_workers")
+    @patch("posthog.models.integration.oauth.requests.post")
+    @patch("posthog.models.integration.oauth.slack_request")
+    def test_slack_refresh_goes_through_the_slack_egress_domain(self, mock_slack_request, mock_post, mock_reload):
+        mock_slack_request.return_value.status_code = 200
+        mock_slack_request.return_value.json.return_value = {"access_token": "REFRESHED_ACCESS_TOKEN"}
+
+        integration = self.create_integration(kind="slack", config={"expires_in": 1000})
+
+        with time_machine.travel("2024-01-01T14:00:00Z", tick=False):
+            with self.settings(
+                **self.mock_settings, SLACK_APP_CLIENT_ID="slack-id", SLACK_APP_CLIENT_SECRET="slack-secret"
+            ):
+                OauthIntegration(integration).refresh_access_token()
+
+        mock_post.assert_not_called()
+        assert mock_slack_request.call_args.args == ("POST", "/oauth.v2.access")
+        assert mock_slack_request.call_args.kwargs["data"]["refresh_token"] == "REFRESH"
+        assert integration.sensitive_config["access_token"] == "REFRESHED_ACCESS_TOKEN"
 
     @patch("posthog.models.integration.oauth.reload_integrations_on_workers")
     @patch("posthog.models.integration.oauth.requests.post")
@@ -1870,6 +1947,78 @@ class TestResendIntegrationModel(BaseTest):
         assert sent["client_id"] == "resend-client-id"
         assert sent["client_secret"] == "resend-client-secret"
         assert sent["token_type_hint"] == "refresh_token"
+
+
+@override_settings(
+    CLOUD_EX_MACHINA_APP_CLIENT_ID="cxm-client-id", CLOUD_EX_MACHINA_APP_CLIENT_SECRET="cxm-client-secret"
+)
+class TestCloudExMachinaIntegrationModel(BaseTest):
+    @parameterized.expand(
+        [
+            (
+                "tenant_api_host",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            (
+                "upper_case_host_and_trailing_slash",
+                "https://API.acme.cloudexmachina.io/v1/acme-prod/",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            ("foreign_host", "https://api.example.com/v1/acme-prod", None),
+            ("lookalike_suffix", "https://api.cloudexmachina.io.example.com/v1/acme-prod", None),
+            ("backslash_host", "https://api.example.com\\.cloudexmachina.io/v1/acme-prod", None),
+            ("plain_http", "http://api.acme.cloudexmachina.io/v1/acme-prod", None),
+            ("missing", None, None),
+        ]
+    )
+    @patch("posthog.models.integration.oauth.requests.post")
+    def test_connect_keeps_only_an_api_url_on_the_cloud_ex_machina_domain(
+        self, _name: str, api_url: str | None, stored_api_url: str | None, mock_post: MagicMock
+    ) -> None:
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "access_token": "at_1",
+            "refresh_token": "rt_1",
+            "expires_in": 3600,
+            **({"api_url": api_url} if api_url else {}),
+            **({"organization_name": "Acme"} if _name == "tenant_api_host" else {}),
+        }
+
+        def connect():
+            return OauthIntegration.integration_from_oauth_response(
+                "cloud-ex-machina", self.team.id, self.user, {"code": "code", "state": "token=state_token"}
+            )
+
+        if stored_api_url:
+            integration = connect()
+            assert integration.integration_id == stored_api_url
+            assert integration.config["api_url"] == stored_api_url
+            assert integration.display_name == ("Acme" if _name == "tenant_api_host" else stored_api_url)
+        else:
+            with pytest.raises(ValidationError):
+                connect()
+        assert mock_post.call_args.args[0] == "https://auth.cloudexmachina.io/v1/tenant/oauth/apps/token"
+        assert mock_post.call_args.kwargs["data"]["client_secret"] == "cxm-client-secret"
+
+    @patch("posthog.models.integration.oauth.requests.post")
+    def test_revoke_token_authenticates_with_client_credentials(self, mock_post: MagicMock) -> None:
+        integration = Integration.objects.create(
+            team=self.team,
+            kind="cloud-ex-machina",
+            config={"api_url": "https://api.acme.cloudexmachina.io/v1/acme-prod"},
+            sensitive_config={"refresh_token": "rt_secret", "access_token": "at_secret"},
+        )
+
+        OauthIntegration(integration).revoke_token()
+
+        assert mock_post.call_args.args[0] == "https://auth.cloudexmachina.io/v1/tenant/oauth/apps/revoke"
+        assert mock_post.call_args.kwargs["data"] == {
+            "token": "rt_secret",
+            "client_id": "cxm-client-id",
+            "client_secret": "cxm-client-secret",
+            "token_type_hint": "refresh_token",
+        }
 
 
 @override_settings(
