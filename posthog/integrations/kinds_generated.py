@@ -26,6 +26,7 @@ class IntegrationKind(StrEnum):
     AZURE_BLOB = "azure-blob"
     BING_ADS = "bing-ads"
     CLICKUP = "clickup"
+    CLOUD_EX_MACHINA = "cloud-ex-machina"
     CUSTOMERIO_APP = "customerio-app"
     CUSTOMERIO_TRACK = "customerio-track"
     CUSTOMERIO_WEBHOOK = "customerio-webhook"
@@ -128,6 +129,12 @@ class ClickupKind(KindAccessor):
     token = AuthAccessor(kind="clickup", auth_type=AuthType.TOKEN)
     credentials = AuthAccessor(kind="clickup", auth_type=AuthType.CREDENTIALS)
     any = IntegrationReader(kinds=frozenset({"clickup"}))
+
+
+class CloudExMachinaKind(KindAccessor):
+    kind = "cloud-ex-machina"
+    oauth = OAuthAccessor(kind="cloud-ex-machina")  # the default
+    any = IntegrationReader(kinds=frozenset({"cloud-ex-machina"}))
 
 
 class CustomerioAppKind(KindAccessor):
@@ -424,6 +431,7 @@ class GeneratedIntegrationManager(IntegrationManagerBase):
     azure_blob = AzureBlobKind()
     bing_ads = BingAdsKind()
     clickup = ClickupKind()
+    cloud_ex_machina = CloudExMachinaKind()
     customerio_app = CustomerioAppKind()
     customerio_track = CustomerioTrackKind()
     customerio_webhook = CustomerioWebhookKind()

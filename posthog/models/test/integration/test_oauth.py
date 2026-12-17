@@ -1873,6 +1873,78 @@ class TestResendIntegrationModel(BaseTest):
 
 
 @override_settings(
+    CLOUD_EX_MACHINA_APP_CLIENT_ID="cxm-client-id", CLOUD_EX_MACHINA_APP_CLIENT_SECRET="cxm-client-secret"
+)
+class TestCloudExMachinaIntegrationModel(BaseTest):
+    @parameterized.expand(
+        [
+            (
+                "tenant_api_host",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            (
+                "upper_case_host_and_trailing_slash",
+                "https://API.acme.cloudexmachina.io/v1/acme-prod/",
+                "https://api.acme.cloudexmachina.io/v1/acme-prod",
+            ),
+            ("foreign_host", "https://api.example.com/v1/acme-prod", None),
+            ("lookalike_suffix", "https://api.cloudexmachina.io.example.com/v1/acme-prod", None),
+            ("backslash_host", "https://api.example.com\\.cloudexmachina.io/v1/acme-prod", None),
+            ("plain_http", "http://api.acme.cloudexmachina.io/v1/acme-prod", None),
+            ("missing", None, None),
+        ]
+    )
+    @patch("posthog.models.integration.oauth.requests.post")
+    def test_connect_keeps_only_an_api_url_on_the_cloud_ex_machina_domain(
+        self, _name: str, api_url: str | None, stored_api_url: str | None, mock_post: MagicMock
+    ) -> None:
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "access_token": "at_1",
+            "refresh_token": "rt_1",
+            "expires_in": 3600,
+            **({"api_url": api_url} if api_url else {}),
+            **({"organization_name": "Acme"} if _name == "tenant_api_host" else {}),
+        }
+
+        def connect():
+            return OauthIntegration.integration_from_oauth_response(
+                "cloud-ex-machina", self.team.id, self.user, {"code": "code", "state": "token=state_token"}
+            )
+
+        if stored_api_url:
+            integration = connect()
+            assert integration.integration_id == stored_api_url
+            assert integration.config["api_url"] == stored_api_url
+            assert integration.display_name == ("Acme" if _name == "tenant_api_host" else stored_api_url)
+        else:
+            with pytest.raises(ValidationError):
+                connect()
+        assert mock_post.call_args.args[0] == "https://auth.cloudexmachina.io/v1/tenant/oauth/apps/token"
+        assert mock_post.call_args.kwargs["data"]["client_secret"] == "cxm-client-secret"
+
+    @patch("posthog.models.integration.oauth.requests.post")
+    def test_revoke_token_authenticates_with_client_credentials(self, mock_post: MagicMock) -> None:
+        integration = Integration.objects.create(
+            team=self.team,
+            kind="cloud-ex-machina",
+            config={"api_url": "https://api.acme.cloudexmachina.io/v1/acme-prod"},
+            sensitive_config={"refresh_token": "rt_secret", "access_token": "at_secret"},
+        )
+
+        OauthIntegration(integration).revoke_token()
+
+        assert mock_post.call_args.args[0] == "https://auth.cloudexmachina.io/v1/tenant/oauth/apps/revoke"
+        assert mock_post.call_args.kwargs["data"] == {
+            "token": "rt_secret",
+            "client_id": "cxm-client-id",
+            "client_secret": "cxm-client-secret",
+            "token_type_hint": "refresh_token",
+        }
+
+
+@override_settings(
     SALESFORCE_CONSUMER_KEY="salesforce-client-id", SALESFORCE_CONSUMER_SECRET="salesforce-client-secret"
 )
 class TestPardotIntegrationModel(BaseTest):

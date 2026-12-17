@@ -6186,6 +6186,7 @@ export const IntegrationKindApi = {
     Motherduck: 'motherduck',
     YoutubeAnalytics: 'youtube-analytics',
     TwitterAds: 'twitter-ads',
+    CloudExMachina: 'cloud-ex-machina',
 } as const
 
 export interface ErrorTrackingExternalReferenceIntegrationApi {

@@ -117,6 +117,7 @@ UNKNOWN_SCHEMA_NOT_CHECKABLE: dict[str, str] = {
     "Clay": "request",
     "ClickHouse": "database",
     "Cliniko": "request",
+    "CloudExMachina": "database",
     "CloudflareD1": "request",
     "CloudflareR2": "config",
     "Convex": "cursor",
