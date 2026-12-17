@@ -11381,6 +11381,7 @@ export namespace Schemas {
       Notion: 'notion',
       YoutubeAnalytics: 'youtube-analytics',
       TwitterAds: 'twitter-ads',
+      CloudExMachina: 'cloud-ex-machina',
     } as const;
 
     export interface ErrorTrackingExternalReferenceIntegration {
@@ -71960,6 +71961,7 @@ export namespace Schemas {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -72020,6 +72022,7 @@ export namespace Schemas {
       AzureBlob: 'azure-blob',
       BingAds: 'bing-ads',
       Clickup: 'clickup',
+      CloudExMachina: 'cloud-ex-machina',
       CustomerioApp: 'customerio-app',
       CustomerioTrack: 'customerio-track',
       CustomerioWebhook: 'customerio-webhook',
@@ -72080,6 +72083,7 @@ export namespace Schemas {
        * * `azure-blob` - Azure Blob
        * * `bing-ads` - Bing Ads
        * * `clickup` - Clickup
+       * * `cloud-ex-machina` - Cloud Ex Machina
        * * `customerio-app` - Customerio App
        * * `customerio-track` - Customerio Track
        * * `customerio-webhook` - Customerio Webhook
@@ -72251,6 +72255,7 @@ export namespace Schemas {
        * * `azure-blob` - Azure Blob
        * * `bing-ads` - Bing Ads
        * * `clickup` - Clickup
+       * * `cloud-ex-machina` - Cloud Ex Machina
        * * `customerio-app` - Customerio App
        * * `customerio-track` - Customerio Track
        * * `customerio-webhook` - Customerio Webhook
@@ -158149,6 +158154,7 @@ export namespace Schemas {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -158220,6 +158226,7 @@ export namespace Schemas {
       AzureBlob: 'azure-blob',
       BingAds: 'bing-ads',
       Clickup: 'clickup',
+      CloudExMachina: 'cloud-ex-machina',
       CustomerioApp: 'customerio-app',
       CustomerioTrack: 'customerio-track',
       CustomerioWebhook: 'customerio-webhook',
