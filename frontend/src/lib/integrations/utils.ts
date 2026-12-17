@@ -8,6 +8,7 @@ import IconAws from 'public/services/aws.png'
 import IconAzureBlob from 'public/services/azure-blob-storage.png'
 import IconBingAds from 'public/services/bing-ads.svg'
 import IconClickUp from 'public/services/clickup.svg'
+import IconCloudExMachina from 'public/services/cloud-ex-machina.png'
 import IconCustomerIO from 'public/services/customer-io.png'
 import IconDatabricks from 'public/services/databricks.png'
 import IconFirebase from 'public/services/firebase.png'
@@ -153,6 +154,7 @@ export const ICONS: Record<IntegrationKind, any> = {
     motherduck: IconMotherDuck,
     notion: IconNotion,
     'youtube-analytics': IconYouTubeAnalytics,
+    'cloud-ex-machina': IconCloudExMachina,
 }
 
 // Brand marks that are solid black/monochrome on a transparent background — they vanish against a dark
@@ -196,6 +198,8 @@ export const getIntegrationNameFromKind = (kind: string): string => {
             return 'Reddit Ads'
         case 'twitter-ads':
             return 'X Ads'
+        case 'cloud-ex-machina':
+            return 'Cloud ex Machina'
         case 'tiktok-ads':
             return 'TikTok Ads'
         case 'bing-ads':

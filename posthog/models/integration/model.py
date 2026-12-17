@@ -200,6 +200,7 @@ class Integration(models.Model):
         AZURE_BLOB = "azure-blob"
         BING_ADS = "bing-ads"
         CLICKUP = "clickup"
+        CLOUD_EX_MACHINA = "cloud-ex-machina"
         CUSTOMERIO_APP = "customerio-app"
         CUSTOMERIO_TRACK = "customerio-track"
         CUSTOMERIO_WEBHOOK = "customerio-webhook"

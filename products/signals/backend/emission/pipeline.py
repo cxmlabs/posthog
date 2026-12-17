@@ -544,6 +544,7 @@ def _estimate_output_payload_bytes(output: SignalEmitterOutput) -> int:
                 "description": output.description,
                 "weight": output.weight,
                 "extra": output.extra,
+                "remediation": output.remediation.model_dump(mode="json") if output.remediation else None,
             },
         ).encode("utf-8")
     )
@@ -615,6 +616,7 @@ async def _emit_signals(
                     description=output.description,
                     weight=output.weight,
                     extra=output.extra,
+                    remediation=output.remediation,
                     idempotency_key=(
                         output.idempotency_key
                         if output.idempotency_key is not None
