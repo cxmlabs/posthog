@@ -12,7 +12,7 @@ from posthog.dataclasses import frozen
 
 from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
-from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
+from products.warehouse_sources.backend.facade.types import ExternalDataSourceType, SourceKey
 
 from ..github_recovery import SIGNAL_BACKLOG_WINDOW
 
@@ -165,11 +165,13 @@ _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: str,
+    source_type: SourceKey | InternalSourceType,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    _SIGNAL_TABLE_CONFIGS[(source_type, schema_name)] = config
+    # A plugin warehouse source has no `ExternalDataSourceType` member, so its key is a plain string.
+    key = source_type.value if isinstance(source_type, enum.Enum) else source_type
+    _SIGNAL_TABLE_CONFIGS[(key, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:

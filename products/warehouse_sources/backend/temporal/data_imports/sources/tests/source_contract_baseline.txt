@@ -13,6 +13,7 @@ Breezometer not-checkable:no-request
 Chatwoot not-checkable:database
 CiscoDuo not-checkable:no-request
 ClickHouse not-checkable:schemas
+CloudExMachina not-checkable:database
 CloudflareD1 not-checkable:schemas
 CloudflareR2 not-checkable:schemas
 Convex not-checkable:schemas

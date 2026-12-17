@@ -7624,7 +7624,8 @@ export namespace Schemas {
         | "motherduck"
         | "notion"
         | "youtube-analytics"
-        | "twitter-ads";
+        | "twitter-ads"
+        | "cloud-ex-machina";
     export type ErrorTrackingExternalReferenceIntegration = {
         display_name: string;
         id: number;

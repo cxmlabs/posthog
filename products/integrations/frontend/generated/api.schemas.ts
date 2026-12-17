@@ -241,6 +241,7 @@ export interface PaginatedIntegrationConfigListApi {
  * * `azure-blob` - Azure Blob
  * * `bing-ads` - Bing Ads
  * * `clickup` - Clickup
+ * * `cloud-ex-machina` - Cloud Ex Machina
  * * `customerio-app` - Customerio App
  * * `customerio-track` - Customerio Track
  * * `customerio-webhook` - Customerio Webhook
@@ -300,6 +301,7 @@ export const IntegrationKindEnumApi = {
     AzureBlob: 'azure-blob',
     BingAds: 'bing-ads',
     Clickup: 'clickup',
+    CloudExMachina: 'cloud-ex-machina',
     CustomerioApp: 'customerio-app',
     CustomerioTrack: 'customerio-track',
     CustomerioWebhook: 'customerio-webhook',
@@ -364,6 +366,7 @@ export interface IntegrationConfigCreateApi {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -1225,6 +1228,7 @@ export interface IntegrationAccessRequestApi {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -1398,6 +1402,7 @@ export type IntegrationsListParams = {
      * * `azure-blob` - Azure Blob
      * * `bing-ads` - Bing Ads
      * * `clickup` - Clickup
+     * * `cloud-ex-machina` - Cloud Ex Machina
      * * `customerio-app` - Customerio App
      * * `customerio-track` - Customerio Track
      * * `customerio-webhook` - Customerio Webhook
@@ -1468,6 +1473,7 @@ export const IntegrationsListKind = {
     AzureBlob: 'azure-blob',
     BingAds: 'bing-ads',
     Clickup: 'clickup',
+    CloudExMachina: 'cloud-ex-machina',
     CustomerioApp: 'customerio-app',
     CustomerioTrack: 'customerio-track',
     CustomerioWebhook: 'customerio-webhook',

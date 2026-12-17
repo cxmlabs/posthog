@@ -141,6 +141,7 @@ export interface destinationModalLogicActions {
             | 'azure-blob'
             | 'bing-ads'
             | 'clickup'
+            | 'cloud-ex-machina'
             | 'customerio-app'
             | 'customerio-track'
             | 'customerio-webhook'

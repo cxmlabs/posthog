@@ -31,6 +31,7 @@ from posthog.sync import database_sync_to_async
 from products.conversations.backend.models import Ticket
 from products.ml_inference.backend.facade.contracts import DecisionResult, NoulAnswer
 from products.signals.backend.artefact_schemas import Dismissal, ReportLink
+from products.signals.backend.contracts import SignalRemediation
 from products.signals.backend.emission._prompts import ISSUE_ACTIONABILITY_PROMPT
 from products.signals.backend.emission.conversations_coordinator import (
     EmitConversationsSignalsInputs,
@@ -1224,7 +1225,11 @@ class TestSummarizeLongDescriptions:
 class TestEmitSignals:
     @pytest.mark.asyncio
     async def test_passes_correct_args_to_emit_signal(self):
-        output = replace(_make_output(source_id="42", description="bug report"), signal_id=str(uuid.uuid4()))
+        output = replace(
+            _make_output(source_id="42", description="bug report"),
+            signal_id=str(uuid.uuid4()),
+            remediation=SignalRemediation(human="Resize the instance.", agent="Lower the instance size."),
+        )
         team = MagicMock()
 
         with (
@@ -1249,6 +1254,7 @@ class TestEmitSignals:
             source_match_signal_id=None,
             source_match_report_id=None,
             observed_at=None,
+            remediation=output.remediation,
         )
 
     @pytest.mark.asyncio
