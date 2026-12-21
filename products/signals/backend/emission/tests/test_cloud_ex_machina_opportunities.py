@@ -44,13 +44,12 @@ def test_registered_under_plugin_source_key():
     assert get_signal_config("CloudExMachina", "opportunities") is CLOUD_EX_MACHINA_CONFIG
 
 
-def test_cloud_config_opportunity_emits_nothing():
-    # The fetcher applies `where_clause`, so a `cloud_config` row never reaches the emitter.
-    assert CLOUD_EX_MACHINA_CONFIG.where_clause == (
-        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 "
-        "AND remediation_locus != 'cloud_config' AND deleted_at IS NULL"
-    )
-    assert "remediation_locus" not in CLOUD_EX_MACHINA_CONFIG.fields
+def test_cloud_config_opportunity_with_a_code_lever_emits():
+    # The source sets `remediation_locus` to `cloud_config` by default, even when a code lever exists.
+    assert "remediation_locus" not in CLOUD_EX_MACHINA_CONFIG.where_clause
+    output = cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, "remediation_locus": "cloud_config"})
+    assert output is not None
+    _validate(output)
 
 
 def test_window_parses_the_text_timestamp_of_the_export():
