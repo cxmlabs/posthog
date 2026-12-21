@@ -202,11 +202,10 @@ class TestFetchRecords(BaseTest):
 
         assert self.state(schema_id).pending_window_start == EARLY
 
-    def test_unfiltered_failure_keeps_the_window(self) -> None:
-        schema_id = uuid4()
+    def test_unfiltered_failure_keeps_no_window(self) -> None:
         self.outcomes = [RuntimeError("query failed")]
 
         with self.assertRaises(RuntimeError):
-            self.fetch(schema_id, MIDDLE, source_config={})
+            self.fetch(uuid4(), MIDDLE, source_config={})
 
-        assert self.state(schema_id).pending_window_start == MIDDLE
+        assert not SignalSourceFilterState.objects.for_team(self.team.id).exists()
