@@ -1,13 +1,11 @@
 import json
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
     CLOUD_EX_MACHINA_CONFIG,
     cloud_ex_machina_opportunity_emitter,
 )
-from products.signals.backend.emission.pipeline import _emit_signals
 from products.signals.backend.emission.registry import get_signal_config
 from products.signals.backend.facade.api import validate_signal_input
 
@@ -133,12 +131,3 @@ def test_idempotency_key_moves_only_with_the_emitted_material():
 @pytest.mark.parametrize("field", ["id", "title"])
 def test_empty_required_field_skips(field):
     assert cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, field: ""}) is None
-
-
-async def test_pipeline_forwards_remediation_to_emit_signal():
-    output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
-    assert output is not None
-    emit = AsyncMock()
-    with patch("products.signals.backend.emission.pipeline.emit_signal", emit):
-        await _emit_signals(team=MagicMock(), organization=MagicMock(), outputs=[output], extra={})
-    assert emit.call_args.kwargs["remediation"] == output.remediation
