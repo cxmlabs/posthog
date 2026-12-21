@@ -184,8 +184,8 @@ $SD configure --no-scouts   # off again
 
 With `--scouts`, a free check skips a run that has nothing to validate. The limit of the gateway still applies.
 
-`sd configure` also creates the `cxm-assessment-verdict` scout and turns on Monitoring, also with the scouts off.
-A merged report then stays in Monitoring, and this scout answers its `agent` check: it reads the Cloud Ex Machina assessments after the merge day.
+`sd configure` also creates the `cxm-opportunity-verdict` scout and turns on Monitoring, also with the scouts off.
+A merged report then stays in Monitoring, and this scout answers its `agent` check: it reads the `lifecycle_stage` of the Cloud Ex Machina opportunity, 720 hours after the merge.
 It never runs on a schedule. Each check run is a paid agent run, at most 30 minutes, and counts against the limit of 6 scout runs a day.
 
 ## 8. Stop and restart

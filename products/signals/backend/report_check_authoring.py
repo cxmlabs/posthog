@@ -26,7 +26,7 @@ import structlog
 from posthog.dataclasses import frozen
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
-from products.signals.backend.contracts import ASSESSMENT_VERDICT_MIN_SOAK_HOURS, ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.contracts import CLOUD_EX_MACHINA_CHECK_SOAK_HOURS, CLOUD_EX_MACHINA_VERDICT_SCOUT
 from products.signals.backend.models import (
     SignalActorKind,
     SignalReport,
@@ -238,8 +238,8 @@ def _with_source_skill_name(spec: CheckSpec, source_products: Sequence[str]) -> 
     skill_name = spec.config.get("skill_name") or source_check_skill_name(source_products)
     if skill_name is not None and skill_name != spec.config.get("skill_name"):
         spec = spec.model_copy(update={"config": {**spec.config, "skill_name": skill_name}})
-    if skill_name == ASSESSMENT_VERDICT_SCOUT and spec.soak_hours < ASSESSMENT_VERDICT_MIN_SOAK_HOURS:
-        spec = spec.model_copy(update={"soak_hours": ASSESSMENT_VERDICT_MIN_SOAK_HOURS})
+    if skill_name == CLOUD_EX_MACHINA_VERDICT_SCOUT and spec.soak_hours < CLOUD_EX_MACHINA_CHECK_SOAK_HOURS:
+        spec = spec.model_copy(update={"soak_hours": CLOUD_EX_MACHINA_CHECK_SOAK_HOURS})
     return spec
 
 

@@ -1,16 +1,11 @@
 import json
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 
-from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
 from products.signals.backend.emission.cloud_ex_machina_opportunities import (
-    ASSESSMENT_VERDICT_RULE,
-    ASSESSMENT_VERDICT_SKILL_BODY,
     CLOUD_EX_MACHINA_CONFIG,
     cloud_ex_machina_opportunity_emitter,
 )
-from products.signals.backend.emission.pipeline import _emit_signals
 from products.signals.backend.emission.registry import get_signal_config
 from products.signals.backend.facade.api import validate_signal_input
 
@@ -27,14 +22,8 @@ OPPORTUNITY = {
     "pull_request_url": None,
     "pull_request_state": None,
     "remediation_locus": "infrastructure_code",
-    "action_category": "RECONFIGURE",
-    "asset_type": "s3_bucket",
-    "region": "eu-west-1",
     "cost_savings_annual": 12000.5,
-    "cost_savings_monthly": 1000.04,
-    "cost_current_monthly": 2400,
     "cost_currency_code": "USD",
-    "effort_level": "low",
     "updated_at": "2026-11-30T10:00:00Z",
 }
 
@@ -55,10 +44,13 @@ def test_registered_under_plugin_source_key():
     assert get_signal_config("CloudExMachina", "opportunities") is CLOUD_EX_MACHINA_CONFIG
 
 
-def test_where_clause_keeps_live_opportunities_with_a_code_lever():
+def test_cloud_config_opportunity_emits_nothing():
+    # The fetcher applies `where_clause`, so a `cloud_config` row never reaches the emitter.
     assert CLOUD_EX_MACHINA_CONFIG.where_clause == (
-        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL"
+        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 "
+        "AND remediation_locus != 'cloud_config' AND deleted_at IS NULL"
     )
+    assert "remediation_locus" not in CLOUD_EX_MACHINA_CONFIG.fields
 
 
 def test_window_parses_the_text_timestamp_of_the_export():
@@ -83,21 +75,34 @@ def test_emits_contract_valid_signal_with_remediation():
     assert output.description == f"{OPPORTUNITY['title']}\n{OPPORTUNITY['description']}"
     assert output.extra["code_lever"] == [{"repository": "acme/infra", "paths": ["terraform/s3.tf", "jobs/export.py"]}]
     assert output.extra["cost_savings_annual"] == "12000.5"
-    assert output.remediation is not None and output.remediation.agent.startswith(OPPORTUNITY["remediation_plan"])
+    assert "updated_at" not in output.extra
+    assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
-    assert "`cloudexmachina.opportunity_assessments`" in output.remediation.agent
+    assert set(output.extra) == {
+        "repository_url",
+        "html_url",
+        "pull_request_url",
+        "pull_request_state",
+        "cost_savings_annual",
+        "cost_currency_code",
+        "code_lever",
+    }
     assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
-    assert output.idempotency_key == f"{OPPORTUNITY['id']}:{OPPORTUNITY['updated_at']}"
 
 
-def test_check_rule_and_scout_skill_share_the_merge_anchored_verdict_rule():
+def test_verification_rule_reads_only_the_lifecycle_stage():
     output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
     assert output is not None and output.remediation is not None
-    assert f"`{ASSESSMENT_VERDICT_SCOUT}`" in output.remediation.agent
-    assert ASSESSMENT_VERDICT_RULE in output.remediation.agent
-    assert ASSESSMENT_VERDICT_RULE in ASSESSMENT_VERDICT_SKILL_BODY
-    assert "after the UTC day of `window_start` and not after the UTC day of `window_end`" in ASSESSMENT_VERDICT_RULE
-    assert "toDate(toTimeZone(parseDateTimeBestEffort('<window_start>'), 'UTC'))" in ASSESSMENT_VERDICT_SKILL_BODY
+    rule = output.remediation.agent.removeprefix(str(OPPORTUNITY["remediation_plan"]))
+    for rule_part in (
+        "`soak_hours` to 720",
+        "`cloudexmachina.opportunities` (`cloudexmachina.<prefix>.opportunities` when the source has a prefix)",
+        "`lifecycle_stage` = `done` or `partially_done` means passed",
+        "Any other stage, or no row, means inconclusive",
+        "`done` comes some weeks after the merge",
+    ):
+        assert rule_part in rule
+    assert "assessment" not in rule and "reading" not in rule and "final_window" not in rule
 
 
 def test_open_pull_request_is_named_in_description():
@@ -107,7 +112,7 @@ def test_open_pull_request_is_named_in_description():
     assert output.description.endswith("https://github.com/acme/infra/pull/7")
 
 
-def test_sparse_row_emits_without_remediation():
+def test_sparse_row_still_carries_the_verification_rule():
     record = {
         "id": "x",
         "title": "Idle load balancer",
@@ -116,18 +121,23 @@ def test_sparse_row_emits_without_remediation():
     output = cloud_ex_machina_opportunity_emitter(1, record)
     assert output is not None
     _validate(output)
-    assert output.remediation is None
+    assert output.remediation is not None
+    assert output.remediation.human == ""
+    assert output.remediation.agent.startswith("Verification:")
     assert output.extra["code_lever"] == []
+
+
+def test_idempotency_key_moves_only_with_the_emitted_material():
+    def key(**changes):
+        output = cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, **changes})
+        assert output is not None
+        return output.idempotency_key
+
+    assert key(updated_at="2026-12-01T10:00:00Z") == key()
+    assert key(pull_request_state="merged") != key()
+    assert key().startswith(f"{OPPORTUNITY['id']}:")
 
 
 @pytest.mark.parametrize("field", ["id", "title"])
 def test_empty_required_field_skips(field):
     assert cloud_ex_machina_opportunity_emitter(1, {**OPPORTUNITY, field: ""}) is None
-
-
-async def test_pipeline_forwards_remediation_to_emit_signal():
-    output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
-    emit = AsyncMock()
-    with patch("products.signals.backend.emission.pipeline.emit_signal", emit):
-        await _emit_signals(team=MagicMock(), organization=MagicMock(), outputs=[output], extra={})
-    assert emit.call_args.kwargs["remediation"] == output.remediation

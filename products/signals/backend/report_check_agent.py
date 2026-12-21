@@ -32,7 +32,7 @@ from posthog.dataclasses import frozen
 from posthog.models import Team
 
 from products.signals.backend.artefact_attribution import ArtefactAttribution
-from products.signals.backend.contracts import ASSESSMENT_VERDICT_SCOUT
+from products.signals.backend.contracts import CLOUD_EX_MACHINA_VERDICT_SCOUT
 from products.signals.backend.enums import SignalSourceProduct
 from products.signals.backend.models import SignalReport, SignalReportArtefact, SignalReportCheck, SignalScoutConfig
 from products.signals.backend.report_check_telemetry import capture_report_check_dispatch
@@ -104,7 +104,7 @@ def source_check_skill_name(source_products: Iterable[str]) -> str | None:
     """The lane an `agent` check of a report from these sources gets when its author named none."""
     # A Cloud Ex Machina verdict needs its own scout; a mixed-source report keeps the fallback lane for its other checks.
     products = set(source_products)
-    return ASSESSMENT_VERDICT_SCOUT if products and products <= {SignalSourceProduct.CLOUD_EX_MACHINA} else None
+    return CLOUD_EX_MACHINA_VERDICT_SCOUT if products and products <= {SignalSourceProduct.CLOUD_EX_MACHINA} else None
 
 
 def resolve_check_skill_name(config: AgentCheckConfig, canonical_team_id: int | None = None) -> str:
