@@ -63,7 +63,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             releaseStatus=ReleaseStatus.BETA,
             caption="""Connect your Cloud ex Machina organization to pull your published cloud cost opportunities into the PostHog Data warehouse.
 
-The `opportunities` table holds one row per opportunity: the resource, the savings, the code that drives the cost, the remediation plan and the measured result after the change.""",
+The `opportunities` table holds one row per opportunity: its stage, the saving, the code that drives the cost and the remediation plan.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
             docsUrl="https://posthog.com/docs/cdp/sources/cloud-ex-machina",
             fields=cast(

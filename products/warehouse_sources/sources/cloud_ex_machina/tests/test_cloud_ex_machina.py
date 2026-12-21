@@ -74,14 +74,17 @@ class TestCloudExMachinaTransport:
     ) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
             "opportunities",
-            [_page("a", "c1", published_at="2026-11-01T00:00:00Z"), _page("b", None)],
+            [
+                _page("a", "c1", published_at="2026-11-01T00:00:00Z", final_window_verdict="saving_supported"),
+                _page("b", None),
+            ],
             should_use_incremental_field=bool(incremental),
             **incremental,
         )
 
         assert result.raised is None
         assert [row["id"] for row in result.rows] == ["a", "b"]
-        assert "published_at" not in result.rows[0]
+        assert set(result.rows[0]) == {"id", "updated_at"}
         assert result.urls[0].startswith("https://api.acme.cloudexmachina.io/v1/acme-prod/acxm/opportunities/export?")
         assert result.requests[0].headers["authorization"] == "Bearer at"
         assert result.params("limit") == ["200", "200"]
