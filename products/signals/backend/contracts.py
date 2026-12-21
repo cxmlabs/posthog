@@ -2619,15 +2619,8 @@ class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
     html_url: str | None
     pull_request_url: str | None
     pull_request_state: str | None
-    remediation_locus: str | None
-    action_category: str | None
-    asset_type: str | None
-    region: str | None
     cost_savings_annual: str | None
-    cost_savings_monthly: str | None
-    cost_current_monthly: str | None
     cost_currency_code: str | None
-    effort_level: str | None
 
 
 class CloudExMachinaScannerFindingSignalInput(SignalInputBase):

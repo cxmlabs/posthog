@@ -7297,15 +7297,8 @@ export interface CloudExMachinaScannerFindingSignalExtraApi {
     html_url: string | null
     pull_request_url: string | null
     pull_request_state: string | null
-    remediation_locus: string | null
-    action_category: string | null
-    asset_type: string | null
-    region: string | null
     cost_savings_annual: string | null
-    cost_savings_monthly: string | null
-    cost_current_monthly: string | null
     cost_currency_code: string | null
-    effort_level: string | null
 }
 
 export type NewrelicIssueSignalExtraKindEnumApi =

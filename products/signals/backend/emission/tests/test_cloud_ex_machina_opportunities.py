@@ -22,14 +22,8 @@ OPPORTUNITY = {
     "pull_request_url": None,
     "pull_request_state": None,
     "remediation_locus": "infrastructure_code",
-    "action_category": "RECONFIGURE",
-    "asset_type": "s3_bucket",
-    "region": "eu-west-1",
     "cost_savings_annual": 12000.5,
-    "cost_savings_monthly": 1000.04,
-    "cost_current_monthly": 2400,
     "cost_currency_code": "USD",
-    "effort_level": "low",
     "updated_at": "2026-11-30T10:00:00Z",
 }
 
@@ -50,10 +44,13 @@ def test_registered_under_plugin_source_key():
     assert get_signal_config("CloudExMachina", "opportunities") is CLOUD_EX_MACHINA_CONFIG
 
 
-def test_where_clause_keeps_live_opportunities_with_a_code_lever():
+def test_cloud_config_opportunity_emits_nothing():
+    # The fetcher applies `where_clause`, so a `cloud_config` row never reaches the emitter.
     assert CLOUD_EX_MACHINA_CONFIG.where_clause == (
-        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL"
+        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 "
+        "AND remediation_locus != 'cloud_config' AND deleted_at IS NULL"
     )
+    assert "remediation_locus" not in CLOUD_EX_MACHINA_CONFIG.fields
 
 
 def test_window_parses_the_text_timestamp_of_the_export():
@@ -81,18 +78,31 @@ def test_emits_contract_valid_signal_with_remediation():
     assert "updated_at" not in output.extra
     assert output.remediation is not None and output.remediation.agent.startswith(str(OPPORTUNITY["remediation_plan"]))
     assert output.remediation.human == OPPORTUNITY["remediation_plan"]
-    for rule_part in (
-        "`cloudexmachina.opportunities` (`cloudexmachina.<prefix>.opportunities` when the source has a prefix)",
-        "`final_window_verdict`",
-        "`final_window_started_on`",
-        "`assessment_first_compared_day`",
-        "`assessment_compared_days`",
-        "`assessment_reading_verdict`",
-        "`soak_hours` to 240",
-    ):
-        assert rule_part in output.remediation.agent
-    assert "opportunity_assessments" not in output.remediation.agent
+    assert set(output.extra) == {
+        "repository_url",
+        "html_url",
+        "pull_request_url",
+        "pull_request_state",
+        "cost_savings_annual",
+        "cost_currency_code",
+        "code_lever",
+    }
     assert f"'{OPPORTUNITY['id']}'" in output.remediation.agent
+
+
+def test_verification_rule_reads_only_the_lifecycle_stage():
+    output = cloud_ex_machina_opportunity_emitter(1, OPPORTUNITY)
+    assert output is not None and output.remediation is not None
+    rule = output.remediation.agent.removeprefix(str(OPPORTUNITY["remediation_plan"]))
+    for rule_part in (
+        "`soak_hours` to 720",
+        "`cloudexmachina.opportunities` (`cloudexmachina.<prefix>.opportunities` when the source has a prefix)",
+        "`lifecycle_stage` = `done` or `partially_done` means passed",
+        "Any other stage, or no row, means inconclusive",
+        "`done` comes some weeks after the merge",
+    ):
+        assert rule_part in rule
+    assert "assessment" not in rule and "reading" not in rule and "final_window" not in rule
 
 
 def test_open_pull_request_is_named_in_description():

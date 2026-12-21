@@ -1,12 +1,13 @@
 """Signal emitter for Cloud ex Machina `opportunities` (record kind: scanner_finding).
 
 One row is one published cloud cost opportunity. Only a qualified opportunity with a named code lever
-emits: without a repository, research cannot reach the code. A row with `deleted_at` set is a tombstone
-of an opportunity that Cloud ex Machina withdrew, and never emits.
+emits: without a repository, research cannot reach the code. A `cloud_config` opportunity never emits:
+its change lives outside the codebase. A row with `deleted_at` set is a tombstone of an opportunity that
+Cloud ex Machina withdrew, and never emits.
 
 The description is the title and the body, word for word and never summarized. Savings, the code lever
 and links go to `extra`. The remediation plan goes to `remediation`, word for word, and the agent guidance
-always ends with the verification rule: one follow-up check reads the Cloud ex Machina verdict of the
+always ends with the verification rule: one follow-up check reads the `lifecycle_stage` of the
 opportunity after the merge of the fix. An open pull request on the vendor side is named in the description, so
 research sees that a fix is in flight.
 
@@ -55,36 +56,25 @@ _EXTRA_TEXT_FIELDS = (
     "html_url",
     "pull_request_url",
     "pull_request_state",
-    "remediation_locus",
-    "action_category",
-    "asset_type",
-    "region",
     "cost_savings_annual",
-    "cost_savings_monthly",
-    "cost_current_monthly",
     "cost_currency_code",
-    "effort_level",
 )
 
 CLOUD_EX_MACHINA_FIELDS = ("id", "title", "description", "code_lever", "remediation_plan", *_EXTRA_TEXT_FIELDS)
 
 # Research copies this text into the instructions of an `agent` check and sets its soak from it. The check
 # runs with `execute-sql` (HogQL), and the Monitoring window starts at the merge of the fix pull request.
+# 720 hours is the longest soak a check accepts (`MAX_CHECK_SOAK_HOURS`).
 VERIFICATION_RULE = (
-    "Verification: after the fix merges, schedule one `agent` check. Set `soak_hours` to 240 and set no "
-    "`run_interval_minutes`: the check evaluates once, 240 hours after the merge, because the reading needs "
-    "the fix day, 7 read days and a 2-day read lag. "
+    "Verification: after the fix merges, schedule one `agent` check. Set `soak_hours` to 720 and set no "
+    "`run_interval_minutes`: the check evaluates once, 720 hours after the merge. "
+    "A cost saving shows only on the final bill, so `done` comes some weeks after the merge. "
     "Its instructions name `opportunity_id` = '{opportunity_id}' and state this rule. "
-    "With `execute-sql` (HogQL), read the row of the warehouse table `cloudexmachina.opportunities` "
-    "(`cloudexmachina.<prefix>.opportunities` when the source has a prefix) whose `id` is that `opportunity_id`. "
-    "The merge day is the UTC day of the merge. "
-    "1. If `final_window_verdict` is `saving_supported` or `cost_rose` and `final_window_started_on` is after "
-    "the merge day, use `final_window_verdict`. "
-    "2. Else, if `assessment_first_compared_day` is after the merge day and `assessment_compared_days` is 7 or "
-    "more, use `assessment_reading_verdict`. "
-    "3. Else the result is inconclusive. "
-    "The verdict used decides the result: `saving_supported` means passed, `cost_rose` means failed, any other "
-    "value means inconclusive. No row also means inconclusive."
+    "With `execute-sql` (HogQL), read `lifecycle_stage` of the row of the warehouse table "
+    "`cloudexmachina.opportunities` (`cloudexmachina.<prefix>.opportunities` when the source has a prefix) "
+    "whose `id` is that `opportunity_id`. "
+    "`lifecycle_stage` = `done` or `partially_done` means passed. "
+    "Any other stage, or no row, means inconclusive."
 )
 
 
@@ -158,7 +148,10 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     partition_field="updated_at",
     partition_field_is_datetime_string=True,
     fields=CLOUD_EX_MACHINA_FIELDS,
-    where_clause="lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL",
+    where_clause=(
+        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 "
+        "AND remediation_locus != 'cloud_config' AND deleted_at IS NULL"
+    ),
     order_by="toFloat(cost_savings_annual) DESC",
     cursor_id_field="id",
     max_records=200,
