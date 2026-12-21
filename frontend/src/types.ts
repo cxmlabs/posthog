@@ -5503,6 +5503,7 @@ export const INTEGRATION_KINDS = [
     'notion',
     'youtube-analytics',
     'twitter-ads',
+    'cloud-ex-machina',
 ] as const
 
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number]
