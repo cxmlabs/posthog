@@ -20,11 +20,7 @@ CANONICAL_DESCRIPTIONS: CanonicalDescriptions = {
             "code_lever": "JSON array of `{repository, paths}`: the code that drives the cost.",
             "repository_url": "The URL of the main repository of the code lever.",
             "remediation_plan": "The remediation plan, in Markdown.",
-            "remediation_locus": (
-                "Where the change lands: `cloud_config`, `application_code` or `infrastructure_code`. Only "
-                "`application_code` and `infrastructure_code` emit a signal: a `cloud_config` change lives outside "
-                "the codebase."
-            ),
+            "remediation_locus": "Where the change lands: `cloud_config`, `application_code` or `infrastructure_code`.",
             "cost_savings_annual": "The estimated saving per year, in `cost_currency_code`.",
             "cost_currency_code": "The ISO 4217 currency code of `cost_savings_annual`.",
             "html_url": "The page of the opportunity in Cloud ex Machina.",
