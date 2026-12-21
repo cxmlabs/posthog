@@ -16,7 +16,7 @@ from parameterized import parameterized
 from prometheus_client import CollectorRegistry
 from temporalio.client import ScheduleOverlapPolicy, WorkflowExecutionStatus
 from temporalio.common import SearchAttributePair, TypedSearchAttributes
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment
 
@@ -31,17 +31,25 @@ from products.replay_vision.backend.models.replay_observation import (
 )
 from products.replay_vision.backend.models.replay_scanner import ReplayScanner, ScannerModel, ScannerOrigin, ScannerType
 from products.replay_vision.backend.models.replay_scanner_sweep_state import ReplayScannerSweepState
-from products.replay_vision.backend.temporal.activities import (
+from products.replay_vision.backend.temporal.activities.backfill import reap_backfill_schedules_activity
+from products.replay_vision.backend.temporal.activities.complete_observation_requests import (
     complete_observation_requests_activity,
+)
+from products.replay_vision.backend.temporal.activities.reap_childless_inline_scanners import (
+    reap_childless_inline_scanners_activity,
+)
+from products.replay_vision.backend.temporal.activities.reap_orphaned_observations import (
+    reap_orphaned_observations_activity,
+)
+from products.replay_vision.backend.temporal.activities.reconciler_activities import (
     delete_scanner_schedule_activity,
     list_enabled_scanners_activity,
     list_scanner_schedules_activity,
-    reap_backfill_schedules_activity,
-    reap_childless_inline_scanners_activity,
-    reap_orphaned_observations_activity,
-    start_launched_scanners_activity,
+    plan_scanner_schedule_ops,
+    plan_scanner_schedule_ops_activity,
     upsert_scanner_schedule_activity,
 )
+from products.replay_vision.backend.temporal.activities.start_launched_scanners import start_launched_scanners_activity
 from products.replay_vision.backend.temporal.constants import (
     INLINE_SCANNER_REAP_GRACE,
     OBSERVATION_ORPHAN_CUTOFF,
@@ -54,6 +62,7 @@ from products.replay_vision.backend.temporal.constants import (
     SWEEP_SCANNER_WORKFLOW_NAME,
 )
 from products.replay_vision.backend.temporal.reconciler import (
+    RECONCILE_PLAN_IN_ACTIVITY_PATCH,
     ReconcileScannerSchedulesWorkflow,
     create_replay_vision_reconciler_schedule,
 )
@@ -102,8 +111,12 @@ def test_load_enabled_scanner_schedule_states_includes_only_scanners_that_should
     make_scanner(team, name="disabled", enabled=False)
     pause_over = make_scanner(team, name="pause-over")
     paused = make_scanner(team, name="paused")
-    ReplayScanner.objects.filter(pk=pause_over.pk).update(sweep_paused_until=now - dt.timedelta(minutes=1))
-    ReplayScanner.objects.filter(pk=paused.pk).update(sweep_paused_until=now + dt.timedelta(hours=1))
+    ReplayScannerSweepState.objects.unscoped().filter(pk=pause_over.pk).update(
+        sweep_paused_until=now - dt.timedelta(minutes=1)
+    )
+    ReplayScannerSweepState.objects.unscoped().filter(pk=paused.pk).update(
+        sweep_paused_until=now + dt.timedelta(hours=1)
+    )
 
     assert set(load_enabled_scanner_schedule_states().keys()) == {enabled.id, pause_over.id}
     assert load_enabled_scanner_schedule_states()[enabled.id].team_id == team.id
@@ -127,7 +140,9 @@ def test_load_enabled_scanner_schedule_states_fingerprint_changes_with_config_an
         scanner.scanner_config = {"prompt": "b"}
         scanner.save(update_fields=["scanner_config"])
     else:
-        ReplayScanner.objects.filter(pk=scanner.pk).update(last_found_candidates_at=dt.datetime.now(dt.UTC))
+        ReplayScannerSweepState.objects.unscoped().filter(pk=scanner.pk).update(
+            last_found_candidates_at=dt.datetime.now(dt.UTC)
+        )
     after = load_enabled_scanner_schedule_states()[scanner.id]
     assert before.fingerprint != after.fingerprint
     if change == "cadence":
@@ -245,12 +260,14 @@ class _ReconcileMocks:
         upsert_errors_for_ids: set[uuid.UUID] | None = None,
         delete_errors_for_ids: set[uuid.UUID] | None = None,
         reap_error: Exception | None = None,
+        plan_error: Exception | None = None,
     ) -> None:
         self.enabled = enabled
         self.existing = existing
         self.upsert_errors = upsert_errors_for_ids or set()
         self.delete_errors = delete_errors_for_ids or set()
         self.reap_error = reap_error
+        self.plan_error = plan_error
         self.reap_calls = 0
         self.upserted: list[uuid.UUID] = []
         self.deleted: list[uuid.UUID] = []
@@ -270,6 +287,10 @@ class _ReconcileMocks:
             if self.reap_error:
                 raise self.reap_error
             return 0
+        if activity_fn is plan_scanner_schedule_ops_activity:
+            if self.plan_error:
+                raise self.plan_error
+            return plan_scanner_schedule_ops(self.enabled, self.existing)
         if activity_fn is list_enabled_scanners_activity:
             return self.enabled
         if activity_fn is list_scanner_schedules_activity:
@@ -287,7 +308,7 @@ class _ReconcileMocks:
         raise AssertionError(f"unexpected activity: {activity_fn!r}")
 
 
-async def _run_reconcile(mocks: _ReconcileMocks):
+async def _run_reconcile(mocks: _ReconcileMocks, *, plan_in_activity: bool = True):
     # `workflow.logger` reaches into the workflow runtime, which isn't set up here.
     fake_logger = type(
         "Logger",
@@ -297,7 +318,10 @@ async def _run_reconcile(mocks: _ReconcileMocks):
     with (
         patch("temporalio.workflow.execute_activity", side_effect=mocks.execute_activity),
         patch("temporalio.workflow.logger", fake_logger),
-        patch("temporalio.workflow.patched", return_value=True),
+        patch(
+            "temporalio.workflow.patched",
+            side_effect=lambda patch_id: plan_in_activity or patch_id != RECONCILE_PLAN_IN_ACTIVITY_PATCH,
+        ),
     ):
         return await ReconcileScannerSchedulesWorkflow().run(ReconcileScannerSchedulesInputs())
 
@@ -395,21 +419,27 @@ def _partial_failure() -> tuple[_ReconcileMocks, dict[str, Any]]:
 @pytest.mark.asyncio
 @parameterized.expand(
     [
-        ("new_and_orphan", _new_and_orphan),
-        ("in_sync", _in_sync),
-        ("drift_and_legacy", _drift_and_legacy),
-        ("per_scanner_failure_isolated", _per_scanner_failure),
-        ("all_failures_raise", _all_failures),
-        ("partial_failure_returns_partial", _partial_failure),
+        (f"{name}_{path}", build, path == "plan")
+        for name, build in [
+            ("new_and_orphan", _new_and_orphan),
+            ("in_sync", _in_sync),
+            ("drift_and_legacy", _drift_and_legacy),
+            ("per_scanner_failure_isolated", _per_scanner_failure),
+            ("all_failures_raise", _all_failures),
+            ("partial_failure_returns_partial", _partial_failure),
+        ]
+        for path in ("plan", "legacy")
     ]
 )
-async def test_reconcile_workflow(_name: str, build: Callable[[], tuple[_ReconcileMocks, dict[str, Any]]]) -> None:
+async def test_reconcile_workflow(
+    _name: str, build: Callable[[], tuple[_ReconcileMocks, dict[str, Any]]], plan_in_activity: bool
+) -> None:
     mocks, expected = build()
     if expected.get("raises"):
         with pytest.raises(expected["raises"]):
-            await _run_reconcile(mocks)
+            await _run_reconcile(mocks, plan_in_activity=plan_in_activity)
         return
-    result = await _run_reconcile(mocks)
+    result = await _run_reconcile(mocks, plan_in_activity=plan_in_activity)
     if "upserted_set" in expected:
         assert set(result.upserted) == expected["upserted_set"]
     elif "upserted" in expected:
@@ -428,7 +458,9 @@ async def test_reconcile_workflow_orders_sync_before_reapers() -> None:
     fp = compute_schedule_fingerprint({"sample_rate": 0.5})
     mocks = _ReconcileMocks(enabled=_enabled((sid, 1, fp)), existing=_existing())
     result = await _run_reconcile(mocks)
-    assert mocks.calls.index(list_enabled_scanners_activity) < mocks.calls.index(reap_orphaned_observations_activity)
+    assert mocks.calls.index(plan_scanner_schedule_ops_activity) < mocks.calls.index(
+        reap_orphaned_observations_activity
+    )
     assert result.upserted == [sid]
 
 
@@ -446,6 +478,43 @@ async def test_reconcile_workflow_survives_reap_failure() -> None:
     assert mocks.reap_calls == 1
     assert result.upserted == [sid]
     assert result.failed_upsert == []
+
+
+@pytest.mark.asyncio
+async def test_reconcile_workflow_still_reaps_when_planning_fails() -> None:
+    mocks = _ReconcileMocks(
+        enabled=[],
+        existing=[],
+        plan_error=ActivityError(
+            "payload too large",
+            scheduled_event_id=1,
+            started_event_id=2,
+            identity="worker",
+            activity_type="plan_scanner_schedule_ops_activity",
+            activity_id="1",
+            retry_state=None,
+        ),
+    )
+    with pytest.raises(ApplicationError, match="planning failed"):
+        await _run_reconcile(mocks)
+    assert mocks.reap_calls == 1
+
+
+def test_plan_scanner_schedule_ops_caps_each_list_and_puts_missing_before_drifted() -> None:
+    fp = compute_schedule_fingerprint({})
+    missing = sorted(uuid.uuid4() for _ in range(2))
+    drifted = uuid.uuid4()
+    orphans = sorted(uuid.uuid4() for _ in range(3))
+    with patch(
+        "products.replay_vision.backend.temporal.activities.reconciler_activities.RECONCILE_MAX_SCHEDULE_OPS_PER_TICK",
+        2,
+    ):
+        plan = plan_scanner_schedule_ops(
+            _enabled(*((sid, 1, fp) for sid in [*missing, drifted])),
+            _existing((drifted, "stale"), *((sid, fp) for sid in orphans)),
+        )
+    assert [op.scanner_id for op in plan.upserts] == missing
+    assert plan.deletes == orphans[:2]
 
 
 def test_reconcile_parse_inputs() -> None:

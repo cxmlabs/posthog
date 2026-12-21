@@ -2,26 +2,50 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useActions, useValues } from 'kea'
 import { useMemo } from 'react'
 
-import { IconPlus } from '@posthog/icons'
-import { Badge, Button, DataTable, InputGroup, InputGroupInput, Skeleton, Text } from '@posthog/quill'
+import { IconEllipsis, IconPlus } from '@posthog/icons'
+import {
+    Badge,
+    Button,
+    DataTable,
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+    InputGroup,
+    InputGroupInput,
+    Skeleton,
+    Text,
+} from '@posthog/quill'
 
 import { TZLabel } from 'lib/components/TZLabel'
+import { Link, LinkPrimitive } from 'lib/lemon-ui/Link'
+import { ProfilePicture } from 'lib/lemon-ui/ProfilePicture'
+import { urls } from 'scenes/urls'
 
 import type { ServiceAccountApi } from '~/generated/core/api.schemas'
 
 import { QuillCreateServiceAccountModal } from './QuillCreateServiceAccountModal'
+import { QuillRenameServiceAccountModal } from './QuillRenameServiceAccountModal'
 import { ServiceAccountsLogicProps, serviceAccountsLogic } from './serviceAccountsLogic'
+import { accountStatusAction, confirmAccountStatusChange } from './serviceAccountStatus'
 
 export function QuillServiceAccountsTable(props: ServiceAccountsLogicProps): JSX.Element {
     const logic = serviceAccountsLogic(props)
     const { accounts, filteredAccounts, accountsLoading, loadFailed, search } = useValues(logic)
-    const { loadAccounts, setSearch, setCreating } = useActions(logic)
+    const { loadAccounts, setSearch, setCreating, startRename } = useActions(logic)
     const columns = useMemo<ColumnDef<ServiceAccountApi>[]>(
         () => [
             {
                 accessorKey: 'name',
                 header: 'Name',
-                cell: ({ row }) => <span className="block truncate max-w-60 font-semibold">{row.original.name}</span>,
+                cell: ({ row }) => (
+                    <div className="flex items-center gap-2">
+                        <ProfilePicture user={row.original.user} size="md" />
+                        <Link to={urls.serviceAccount(row.original.id)} data-attr="service-account-open">
+                            <span className="block truncate max-w-60 font-semibold">{row.original.name}</span>
+                        </Link>
+                    </div>
+                ),
             },
             {
                 accessorKey: 'is_active',
@@ -37,8 +61,61 @@ export function QuillServiceAccountsTable(props: ServiceAccountsLogicProps): JSX
                 header: 'Created',
                 cell: ({ row }) => <TZLabel time={row.original.created_at} />,
             },
+            {
+                id: 'actions',
+                header: '',
+                enableSorting: false,
+                meta: { align: 'right' },
+                cell: ({ row }) => (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            render={
+                                <Button
+                                    size="icon"
+                                    aria-label={`Actions for ${row.original.name}`}
+                                    data-attr="service-account-actions"
+                                    className="my-0.5"
+                                />
+                            }
+                        >
+                            <IconEllipsis />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                                render={
+                                    <Button
+                                        size="row"
+                                        left
+                                        render={<LinkPrimitive to={urls.serviceAccount(row.original.id)} />}
+                                    />
+                                }
+                                data-attr="service-account-manage"
+                            >
+                                Manage credentials
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                data-attr="service-account-rename"
+                                onClick={() => startRename(row.original)}
+                            >
+                                Rename
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                variant={row.original.is_active ? 'destructive' : 'default'}
+                                data-attr={
+                                    row.original.is_active ? 'service-account-disable' : 'service-account-enable'
+                                }
+                                onClick={() =>
+                                    confirmAccountStatusChange(props.organizationId, row.original, () => loadAccounts())
+                                }
+                            >
+                                {accountStatusAction(row.original)}
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                ),
+            },
         ],
-        []
+        [props.organizationId, loadAccounts, startRename]
     )
 
     return (
@@ -87,6 +164,7 @@ export function QuillServiceAccountsTable(props: ServiceAccountsLogicProps): JSX
                 </div>
             )}
             <QuillCreateServiceAccountModal {...props} />
+            <QuillRenameServiceAccountModal {...props} />
         </div>
     )
 }
