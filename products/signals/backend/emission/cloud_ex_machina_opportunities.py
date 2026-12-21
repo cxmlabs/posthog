@@ -1,8 +1,7 @@
 """Signal emitter for Cloud ex Machina `opportunities` (record kind: scanner_finding).
 
 One row is one published cloud cost opportunity. Only a qualified opportunity with a named code lever
-emits: without a repository, research cannot reach the code. A `cloud_config` opportunity never emits:
-its change lives outside the codebase. A row with `deleted_at` set is a tombstone of an opportunity that
+emits: without a repository, research cannot reach the code. A row with `deleted_at` set is a tombstone of an opportunity that
 Cloud ex Machina withdrew, and never emits.
 
 The description is the title and the body, word for word and never summarized. Savings, the code lever
@@ -148,10 +147,7 @@ CLOUD_EX_MACHINA_CONFIG = SignalSourceTableConfig(
     partition_field="updated_at",
     partition_field_is_datetime_string=True,
     fields=CLOUD_EX_MACHINA_FIELDS,
-    where_clause=(
-        "lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 "
-        "AND remediation_locus != 'cloud_config' AND deleted_at IS NULL"
-    ),
+    where_clause=("lifecycle_stage = 'qualified' AND JSONLength(code_lever) > 0 AND deleted_at IS NULL"),
     order_by="toFloat(cost_savings_annual) DESC",
     cursor_id_field="id",
     max_records=200,
