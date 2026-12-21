@@ -3,7 +3,12 @@ from typing import Any, Optional
 
 from requests import PreparedRequest
 
-from products.warehouse_sources.sources.cloud_ex_machina.settings import CLOUD_EX_MACHINA_ENDPOINTS, EPOCH, PAGE_SIZE
+from products.warehouse_sources.sources.cloud_ex_machina.settings import (
+    CLOUD_EX_MACHINA_ENDPOINTS,
+    EPOCH,
+    OPPORTUNITY_COLUMNS,
+    PAGE_SIZE,
+)
 from products.warehouse_sources.sources.sdk import (
     BearerTokenAuth,
     Endpoint,
@@ -53,7 +58,7 @@ def cloud_ex_machina_source(
     db_incremental_field_last_value: Optional[Any],
     should_use_incremental_field: bool,
 ) -> SourceResponse:
-    path, primary_keys, partition_key = schema_for_resource(CLOUD_EX_MACHINA_ENDPOINTS, endpoint)
+    path, primary_keys = schema_for_resource(CLOUD_EX_MACHINA_ENDPOINTS, endpoint)
 
     endpoint_config: Endpoint = {
         "path": path,
@@ -100,6 +105,7 @@ def cloud_ex_machina_source(
         resume_hook=save_checkpoint if should_use_incremental_field else None,
         initial_paginator_state={"cursor": resume.cursor} if resume else None,
     )
+    resource.add_map(lambda row: {column: row[column] for column in OPPORTUNITY_COLUMNS if column in row})
     if not should_use_incremental_field:
         # A row that changes during the walk moves past the cursor, so a later page returns it again.
         # Only incremental writes merge on the primary key, so a full refresh would store both rows.
@@ -119,11 +125,6 @@ def cloud_ex_machina_source(
         items=lambda: resource,
         primary_keys=primary_keys,
         sort_mode="asc" if should_use_incremental_field else None,
-        partition_count=1,
-        partition_size=1,
-        partition_mode="datetime" if partition_key else None,
-        partition_format="month" if partition_key else None,
-        partition_keys=[partition_key] if partition_key else None,
     )
 
 

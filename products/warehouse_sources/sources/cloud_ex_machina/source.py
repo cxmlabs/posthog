@@ -63,7 +63,7 @@ class CloudExMachinaSource(ResumableSource[CloudExMachinaSourceConfig, CloudExMa
             releaseStatus=ReleaseStatus.BETA,
             caption="""Connect your Cloud ex Machina organization to pull your published cloud cost opportunities into the PostHog Data warehouse.
 
-The `opportunities` table holds one row per opportunity: the resource, the savings, the effort and, when known, the code that drives the cost. The `opportunity_assessments` table holds one row per opportunity and billing day.""",
+The `opportunities` table holds one row per opportunity: the resource, the savings, the code that drives the cost, the remediation plan and the measured result after the change.""",
             iconPath="/static/warehouse-sources/cloud_ex_machina/icon.png",
             docsUrl="https://posthog.com/docs/cdp/sources/cloud-ex-machina",
             fields=cast(
@@ -104,7 +104,7 @@ The `opportunities` table holds one row per opportunity: the resource, the savin
         force_refresh: bool = False,
         api_version: str | None = None,
     ) -> list[SourceSchema]:
-        # Both tables restate existing rows, so append mode would keep every old version of a row.
+        # The export restates existing rows, so append mode would keep every old version of a row.
         return build_endpoint_schemas(ENDPOINTS, INCREMENTAL_FIELDS, names, merge_only=ENDPOINTS)
 
     def _get_api_access(self, config: CloudExMachinaSourceConfig, team_id: int) -> _ApiAccess:

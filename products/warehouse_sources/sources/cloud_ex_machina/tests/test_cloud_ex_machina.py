@@ -56,10 +56,6 @@ def _page(row_id: str, next_cursor: str | None, **columns: Any) -> ScriptedRespo
     return ScriptedResponse(json={"results": [row], "next_cursor": next_cursor})
 
 
-def _assessment_page(assessment_date: str, next_cursor: str | None) -> ScriptedResponse:
-    return _page("a", next_cursor, opportunity_id="a", assessment_date=assessment_date)
-
-
 class TestCloudExMachinaTransport:
     @pytest.mark.parametrize(
         "incremental, watermark, sort_mode",
@@ -78,13 +74,14 @@ class TestCloudExMachinaTransport:
     ) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
             "opportunities",
-            [_page("a", "c1"), _page("b", None)],
+            [_page("a", "c1", published_at="2026-11-01T00:00:00Z"), _page("b", None)],
             should_use_incremental_field=bool(incremental),
             **incremental,
         )
 
         assert result.raised is None
         assert [row["id"] for row in result.rows] == ["a", "b"]
+        assert "published_at" not in result.rows[0]
         assert result.urls[0].startswith("https://api.acme.cloudexmachina.io/v1/acme-prod/acxm/opportunities/export?")
         assert result.requests[0].headers["authorization"] == "Bearer at"
         assert result.params("limit") == ["200", "200"]
@@ -105,37 +102,15 @@ class TestCloudExMachinaTransport:
         assert result.params("cursor") == ["c1", "c2"]
         assert CloudExMachinaResumeConfig(cursor="c2") in result.committed_states
 
-    @pytest.mark.parametrize(
-        "table, script, primary_keys, expected",
-        [
-            (
-                "opportunities",
-                [_page("a", "c2"), _page("b", "c3"), _page("a", None)],
-                ["id"],
-                [("a",), ("b",)],
-            ),
-            (
-                "opportunity_assessments",
-                [
-                    _assessment_page("2026-11-01", "c2"),
-                    _assessment_page("2026-11-02", "c3"),
-                    _assessment_page("2026-11-01", None),
-                ],
-                ["opportunity_id", "assessment_date"],
-                [("a", "2026-11-01"), ("a", "2026-11-02")],
-            ),
-        ],
-        ids=["opportunities", "opportunity_assessments"],
-    )
-    def test_full_refresh_starts_over_and_keeps_one_row_per_primary_key(
-        self, table: str, script: list[ScriptedResponse], primary_keys: list[str], expected: list[tuple[str, ...]]
-    ) -> None:
+    def test_full_refresh_starts_over_and_keeps_one_row_per_id(self) -> None:
         result = SourceDriver(CloudExMachinaSource(), _config()).run(
-            table, script, resume_state=CloudExMachinaResumeConfig(cursor="c1")
+            "opportunities",
+            [_page("a", "c2"), _page("b", "c3"), _page("a", None)],
+            resume_state=CloudExMachinaResumeConfig(cursor="c1"),
         )
 
         assert result.raised is None
-        assert [tuple(row[key] for key in primary_keys) for row in result.rows] == expected
+        assert [row["id"] for row in result.rows] == ["a", "b"]
         assert result.params("cursor") == [None, "c2", "c3"]
         assert result.saved_states == []
 
@@ -168,29 +143,11 @@ class TestCloudExMachinaTransport:
 
 
 class TestCloudExMachinaTables:
-    @pytest.mark.parametrize(
-        "table, partition_mode, partition_keys",
-        [
-            ("opportunities", None, None),
-            ("opportunity_assessments", "datetime", ["assessment_date"]),
-        ],
-    )
-    def test_partitions_only_on_a_date_that_never_changes(
-        self, table: str, partition_mode: str | None, partition_keys: list[str] | None
-    ) -> None:
-        response = (
-            SourceDriver(CloudExMachinaSource(), _config()).run(table, [_assessment_page("2026-11-01", None)]).response
-        )
-
-        assert response is not None
-        assert (response.partition_mode, response.partition_keys) == (partition_mode, partition_keys)
-
     def test_restated_rows_merge_and_never_append(self) -> None:
         schemas = CloudExMachinaSource().get_schemas(_config(), team_id=1)
 
         assert {schema.name: (schema.supports_incremental, schema.supports_append) for schema in schemas} == {
             "opportunities": (True, False),
-            "opportunity_assessments": (True, False),
         }
 
 
