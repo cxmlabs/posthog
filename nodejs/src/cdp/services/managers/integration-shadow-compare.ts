@@ -50,6 +50,7 @@ const CATALOGUE_AUTH_DEFAULTS: ReadonlyMap<string, string> = new Map([
         'apple-ads',
         'bing-ads',
         'clickup',
+        'cloud-ex-machina',
         'github',
         'google-admob',
         'google-ads',

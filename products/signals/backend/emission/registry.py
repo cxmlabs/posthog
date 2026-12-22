@@ -10,8 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from posthog.dataclasses import frozen
 
+from products.signals.backend.contracts import SignalRemediation
 from products.warehouse_sources.backend.facade.sources import github_split_schema_name
-from products.warehouse_sources.backend.facade.types import ExternalDataSourceType
+from products.warehouse_sources.backend.facade.types import ExternalDataSourceType, SourceKey
 
 from ..github_recovery import SIGNAL_BACKLOG_WINDOW
 
@@ -30,6 +31,7 @@ class SignalEmitterOutput:
     description: str
     weight: float
     extra: dict[str, Any]
+    remediation: SignalRemediation | None = None
     signal_id: str | None = None
     idempotency_key: str | None = None
     existing_source_only: bool = False
@@ -163,11 +165,13 @@ _SIGNAL_TABLE_CONFIGS: dict[tuple[str, str], SignalSourceTableConfig] = {}
 
 
 def register_signal_source(
-    source_type: ExternalDataSourceType | InternalSourceType,
+    source_type: SourceKey | InternalSourceType,
     schema_name: str,
     config: SignalSourceTableConfig,
 ) -> None:
-    _SIGNAL_TABLE_CONFIGS[(source_type.value, schema_name)] = config
+    # A plugin warehouse source has no `ExternalDataSourceType` member, so its key is a plain string.
+    key = source_type.value if isinstance(source_type, enum.Enum) else source_type
+    _SIGNAL_TABLE_CONFIGS[(key, schema_name)] = config
 
 
 def _registry_key(source_type: str, schema_name: str) -> tuple[str, str]:
@@ -243,6 +247,11 @@ def _register_all_emitters() -> None:
     from products.signals.backend.emission.checkly_error_groups import CHECKLY_CONFIG
     from products.signals.backend.emission.checkmarx_scan_results import CHECKMARX_CONFIG
     from products.signals.backend.emission.clickup_tasks import CLICKUP_CONFIG
+    from products.signals.backend.emission.cloud_ex_machina_opportunities import (
+        CLOUD_EX_MACHINA_CONFIG,
+        SCHEMA_NAME as CLOUD_EX_MACHINA_SCHEMA,
+        SOURCE_KEY as CLOUD_EX_MACHINA_SOURCE_KEY,
+    )
     from products.signals.backend.emission.conversations_tickets import CONVERSATIONS_TICKETS_CONFIG
     from products.signals.backend.emission.cronitor_issues import CRONITOR_CONFIG
     from products.signals.backend.emission.cursor_bugbot_reviews import CURSOR_CONFIG
@@ -543,6 +552,8 @@ def _register_all_emitters() -> None:
     register_signal_source(
         ExternalDataSourceType.MICROSOFTDEFENDERCLOUDAPPS, "alerts", MICROSOFT_DEFENDER_CLOUD_APPS_CONFIG
     )
+    # Cloud cost (record kind: scanner_finding)
+    register_signal_source(CLOUD_EX_MACHINA_SOURCE_KEY, CLOUD_EX_MACHINA_SCHEMA, CLOUD_EX_MACHINA_CONFIG)
     # Tier-2 errors and code review (record kind: issue)
     register_signal_source(
         ExternalDataSourceType.GOOGLEPLAYCONSOLE, "error_issues", GOOGLE_PLAY_CONSOLE_ERROR_ISSUES_CONFIG

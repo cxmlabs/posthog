@@ -37,6 +37,10 @@ def _signal(
     )
 
 
+def _lever(*repositories: str) -> dict:
+    return {"code_lever": [{"repository": repository, "paths": ["main.tf"]} for repository in repositories]}
+
+
 @pytest.mark.parametrize(
     "signals,expected",
     [
@@ -49,6 +53,20 @@ def _signal(
         ([_signal(extra={})], None),
         ([_signal(extra={"html_url": "https://github.com.evil.tld/posthog/posthog/issues/1"})], None),
         ([_signal(extra={"html_url": 42})], None),
+        (
+            [_signal(source_product="cloud_ex_machina", source_type="scanner_finding", extra=_lever("acme/infra"))],
+            "acme/infra",
+        ),
+        (
+            [
+                _signal(
+                    source_product="cloud_ex_machina",
+                    source_type="scanner_finding",
+                    extra=_lever("acme/infra", "acme/app"),
+                )
+            ],
+            None,
+        ),
         ([], None),
     ],
 )

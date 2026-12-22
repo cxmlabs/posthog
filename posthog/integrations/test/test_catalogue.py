@@ -34,6 +34,7 @@ FROZEN_KIND_DEFAULTS: dict[str, str] = {
     "azure-blob": "credentials",
     "bing-ads": "oauth",
     "clickup": "oauth",
+    "cloud-ex-machina": "oauth",
     "customerio-app": "token",
     "customerio-track": "token",
     "customerio-webhook": "token",

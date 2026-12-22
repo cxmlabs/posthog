@@ -2604,6 +2604,38 @@ class GithubSecretScanningScannerFindingSignalInput(SignalInputBase):
     extra: GithubSecretScanningScannerFindingSignalExtra
 
 
+# ── Cloud cost ────────────────────────────────────────────────────────────────────
+
+
+# The scout that answers the Monitoring check of a Cloud Ex Machina report. Defined here so the check path stays off `emission/`.
+CLOUD_EX_MACHINA_VERDICT_SCOUT = "cxm-opportunity-verdict"
+# A cost saving shows only on the final bill, so `done` comes some weeks after the merge.
+# 720 hours is the longest soak a check accepts (`MAX_CHECK_SOAK_HOURS`).
+CLOUD_EX_MACHINA_CHECK_SOAK_HOURS = 720
+
+
+class CloudExMachinaCodeLeverLocation(ContractModel):
+    # Lowercase `owner/repo`, the form repository selection compares.
+    repository: str
+    paths: list[str]
+
+
+class CloudExMachinaScannerFindingSignalExtra(SignalExtraBase):
+    repository_url: str | None
+    code_lever: list[CloudExMachinaCodeLeverLocation]
+    html_url: str | None
+    pull_request_url: str | None
+    pull_request_state: str | None
+    cost_savings_annual: str | None
+    cost_currency_code: str | None
+
+
+class CloudExMachinaScannerFindingSignalInput(SignalInputBase):
+    source_type: Literal[SignalSourceType.SCANNER_FINDING]
+    source_product: Literal[SignalSourceProduct.CLOUD_EX_MACHINA]
+    extra: CloudExMachinaScannerFindingSignalExtra
+
+
 # ── Monitoring alerts and error tracking ─────────────────────────────────────────
 
 
@@ -2843,6 +2875,7 @@ SignalInput = Annotated[
     | WoocommerceReviewSignalInput
     | YotpoReviewSignalInput
     | AwsSecurityHubScannerFindingSignalInput
+    | CloudExMachinaScannerFindingSignalInput
     | AwsGuarddutyScannerFindingSignalInput
     | AwsInspectorScannerFindingSignalInput
     | MicrosoftDefenderCloudAppsScannerFindingSignalInput
@@ -3006,6 +3039,7 @@ SIGNAL_INPUT_VARIANTS: tuple[type[SignalInputBase], ...] = (
     WoocommerceReviewSignalInput,
     YotpoReviewSignalInput,
     AwsSecurityHubScannerFindingSignalInput,
+    CloudExMachinaScannerFindingSignalInput,
     AwsGuarddutyScannerFindingSignalInput,
     AwsInspectorScannerFindingSignalInput,
     MicrosoftDefenderCloudAppsScannerFindingSignalInput,

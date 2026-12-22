@@ -1,0 +1,41 @@
+model_list:
+    - model_name: claude-opus-5-5
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: claude-sonnet-5-5
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: claude-sonnet-5
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: claude-sonnet-4-5
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: claude-sonnet-4-6
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: claude-haiku-4-5
+      litellm_params: { model: gemini/gemini-3.5-flash-lite, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: gpt-6-luna
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: gpt-6-sol
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: gpt-6.1-terra
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: gpt-4.1
+      litellm_params: { model: gemini/gemini-3.8-flash, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: deepseek-ai/deepseek-v4.1-flash-1017-fast
+      litellm_params: { model: gemini/gemini-3.5-flash-lite, api_key: os.environ/GEMINI_API_KEY }
+    - model_name: text-embedding-3-small
+      litellm_params: { model: gemini/gemini-embedding-2, api_key: os.environ/GEMINI_API_KEY, dimensions: 1536 }
+    - model_name: text-embedding-3-large
+      litellm_params: { model: gemini/gemini-embedding-2, api_key: os.environ/GEMINI_API_KEY, dimensions: 3072 }
+
+litellm_settings:
+    drop_params: true
+
+general_settings:
+    master_key: os.environ/LITELLM_MASTER_KEY
+
+router_settings:
+    redis_host: ph-litellm-redis
+    redis_port: 6379
+    provider_budget_config:
+        gemini:
+            budget_limit: __BUDGET_USD__
+            time_period: 30d
